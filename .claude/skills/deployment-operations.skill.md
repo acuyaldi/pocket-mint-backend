@@ -58,24 +58,26 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on PR/push to `dev` and
 `main`, against an ephemeral `postgres:18` service container. In order:
 
 1. Checkout, Node 22 setup (`actions/setup-node`, npm cache), `npm ci`.
-2. `npx prisma validate`.
-3. **Migration directory check**: `migration_lock.toml` exists and at least
+2. Reject critical production dependency advisories with
+   `npm audit --omit=dev --audit-level=critical`.
+3. `npx prisma validate`.
+4. **Migration directory check**: `migration_lock.toml` exists and at least
    one migration directory is present under `prisma/migrations/`.
-4. **Dangerous-command check**: greps `package.json`, `scripts`, `src`,
+5. **Dangerous-command check**: greps `package.json`, `scripts`, `src`,
    `Dockerfile*`, `railway.json`, `railway.toml`, `nixpacks.toml` for
    `prisma migrate dev|reset` or `prisma db push` — fails the build if found.
-5. **Startup-migration check**: same grep for `prisma migrate deploy` —
+6. **Startup-migration check**: same grep for `prisma migrate deploy` —
    fails the build if it appears in runtime/deploy config (migration deploy
    must never run at app startup or build time).
-6. `npx tsc --noEmit`.
-7. `npx prisma migrate deploy` against the ephemeral Postgres (this **is**
+7. `npx tsc --noEmit`.
+8. `npx prisma migrate deploy` against the ephemeral Postgres (this **is**
    the fresh-database migration replay — there is no separate migration job).
-8. Verifies `TEST_DATABASE_URL` is set (fails the build otherwise — integration
+9. Verifies `TEST_DATABASE_URL` is set (fails the build otherwise — integration
    tests must not silently skip).
-9. `npx vitest run --reporter=default`.
-10. `npm run build`.
-11. **CRLF normalization**: strips `\r` from `src/generated/prisma/runtime/{client.d.ts,index-browser.d.ts}` and the `dist/` copies (Prisma ships these CRLF inside the npm package; the repo tracks them as LF).
-12. `git diff --check` then a clean-tree check (`git diff --quiet` and
+10. `npx vitest run --reporter=default`.
+11. `npm run build`.
+12. **CRLF normalization**: strips `\r` from `src/generated/prisma/runtime/{client.d.ts,index-browser.d.ts}` and the `dist/` copies (Prisma ships these CRLF inside the npm package; the repo tracks them as LF).
+13. `git diff --check` then a clean-tree check (`git diff --quiet` and
     `git status --porcelain` must both report nothing) — this is what enforces
     that generated/build output (including `dist/`) matches what's committed.
     There is no separate, standalone "packaging check" step in CI — the
