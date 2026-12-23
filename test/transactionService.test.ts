@@ -14,6 +14,7 @@ const D = (n: number | string) => new Prisma.Decimal(n);
 
 interface FakeOptions {
   failInstallmentUpdate?: boolean;
+  rejectConditionalDebit?: boolean;
 }
 
 /**
@@ -37,6 +38,12 @@ function makeDb(opts: FakeOptions = {}) {
       delete: vi.fn(async () => ({ id: 'deleted' })),
     },
     wallet: {
+      updateMany: vi.fn(async ({ where, data }: any) => {
+        if (opts.rejectConditionalDebit) return { count: 0 };
+        const dec = data.balance.decrement;
+        buffer.push({ id: where.id, delta: -Number(dec.toString()) });
+        return { count: 1 };
+      }),
       update: vi.fn(async ({ where, data }: any) => {
         const inc = data.balance.increment;
         const dec = data.balance.decrement;
@@ -83,7 +90,9 @@ function makeDb(opts: FakeOptions = {}) {
 
 /** wallet.findFirst that returns a wallet only for the listed ids. */
 const ownedWallets = (map: Record<string, Record<string, unknown>>) =>
-  vi.fn(async ({ where }: any) => (map[where.id] ? { id: where.id, ...map[where.id] } : null));
+  vi.fn(async ({ where }: any) => (map[where.id]
+    ? { id: where.id, type: 'CASH', balance: D(0), ...map[where.id] }
+    : null));
 
 const svc = (db: unknown) => {
   const service = createTransactionService(db as TransactionPrismaClient);
@@ -124,7 +133,7 @@ describe('transactionService.createTransaction', () => {
   it('rejects a category on transfers', async () => {
     const { db, committed } = makeDb();
     db.wallet.findFirst = ownedWallets({
-      src: { type: 'BANK', balance: D(1000) }, dst: { type: 'LOAN', balance: D(-500) },
+      src: { type: 'BANK', balance: D(1000) }, dst: { type: 'CASH', balance: D(0) },
     });
 
     await expect(createTransactionService(db as TransactionPrismaClient).createTransaction({
@@ -158,19 +167,40 @@ describe('transactionService.createTransaction', () => {
     expect(aggregate()).toBe(0);
   });
 
-  it('allows an e-wallet source and a credit-card destination', async () => {
-    const { db, net } = makeDb();
+  it('rejects a generic transfer into a debt wallet so installment state cannot be bypassed', async () => {
+    const { db, committed } = makeDb();
     db.wallet.findFirst = ownedWallets({
       src: { type: 'E_WALLET', balance: D(500) },
       card: { type: 'CREDIT_CARD', balance: D(-300) },
     });
 
-    await svc(db).createTransaction({
+    await expect(svc(db).createTransaction({
       userId: 'u', type: 'TRANSFER', amount: 200, walletId: 'src', toWalletId: 'card',
+    })).rejects.toMatchObject({ statusCode: 400, code: 'INVALID_TRANSFER' });
+    expect(committed).toHaveLength(0);
+  });
+
+  it('rejects a transfer when the atomic debit loses a concurrent balance race', async () => {
+    const { db, committed } = makeDb({ rejectConditionalDebit: true });
+    db.wallet.findFirst = ownedWallets({
+      src: { type: 'BANK', balance: D(100) },
+      dst: { type: 'CASH', balance: D(0) },
     });
 
-    expect(net('src')).toBe(-200);
-    expect(net('card')).toBe(200);
+    await expect(svc(db).createTransaction({
+      userId: 'u', type: 'TRANSFER', amount: 80, walletId: 'src', toWalletId: 'dst',
+    })).rejects.toMatchObject({ statusCode: 400, code: 'INSUFFICIENT_FUNDS' });
+    expect(committed).toHaveLength(0);
+  });
+
+  it('rejects a positive sub-cent amount after money normalization', async () => {
+    const { db, committed } = makeDb();
+    db.wallet.findFirst = ownedWallets({ cash: { type: 'CASH', balance: D(100) } });
+
+    await expect(svc(db).createTransaction({
+      userId: 'u', type: 'EXPENSE', amount: '0.001', walletId: 'cash',
+    })).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST' });
+    expect(committed).toHaveLength(0);
   });
 
   it('rejects a liability as a transfer source', async () => {
@@ -414,6 +444,21 @@ describe('transactionService.updateTransaction', () => {
     expect(net('src')).toBe(0); // +100 reverse, -100 apply
     expect(net('dst')).toBe(-100); // reverse the old credit
     expect(net('dst2')).toBe(100); // credit the new destination
+  });
+
+  it('rejects retargeting a generic transfer into a debt wallet', async () => {
+    const { db, committed } = makeDb();
+    db.transaction.findFirst = vi.fn(async () => ({
+      id: 't1', type: 'TRANSFER', amount: D(100), walletId: 'src', toWalletId: 'dst', isInstallment: false,
+    }));
+    db.wallet.findFirst = ownedWallets({
+      src: { type: 'BANK', balance: D(500) },
+      card: { type: 'CREDIT_CARD', balance: D(-300) },
+    });
+
+    await expect(svc(db).updateTransaction({ userId: 'u', id: 't1', toWalletId: 'card' }))
+      .rejects.toMatchObject({ statusCode: 400, code: 'INVALID_TRANSFER' });
+    expect(committed).toHaveLength(0);
   });
 
   it('rejects changing a transfer source to a liability', async () => {

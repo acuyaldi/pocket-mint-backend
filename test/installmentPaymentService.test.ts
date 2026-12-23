@@ -5,7 +5,6 @@ vi.mock('../src/lib/prisma', () => ({ default: {} }));
 
 import { createInstallmentPaymentService } from '../src/services/installment-payment.service';
 import { computeFinalMonthlyAmount } from '../src/domain/installment';
-import { InstallmentError } from '../src/services/installment.errors';
 import type { InstallmentPaymentPrismaClient } from '../src/services/installment-payment.types';
 
 const D = (n: number | string) => new Prisma.Decimal(n);
@@ -44,20 +43,44 @@ function makeSource(over: Record<string, unknown> = {}) {
   };
 }
 
-function makeDb() {
+function makeDb(options: {
+  installmentClaimCount?: number;
+  installmentMissingAfterClaim?: boolean;
+  walletDebitCount?: number;
+  walletDebitError?: Error;
+} = {}) {
   const committed: { id: string; delta: number }[] = [];
   const installmentFindFirst = vi.fn();
   const walletFindFirst = vi.fn();
   const transactionCreate = vi.fn(async ({ data }: any) => ({ id: 'tx-pay', ...data }));
-  const installmentUpdate = vi.fn(async ({ where, data }: any) => ({
-    id: where.id,
-    ...data,
-  }));
+  let claimedData: Record<string, unknown> = {};
+  const installmentUpdateMany = vi.fn(async ({ data }: any) => {
+    claimedData = data;
+    return { count: options.installmentClaimCount ?? 1 };
+  });
+  const installmentFindUnique = vi.fn(async () => (
+    options.installmentMissingAfterClaim ? null : { userId: 'user-1' }
+  ));
+  const installmentFindUniqueOrThrow = vi.fn(async () => makeInstallment(claimedData));
+  const walletUpdateMany = vi.fn(async () => {
+    if (options.walletDebitError) throw options.walletDebitError;
+    return { count: options.walletDebitCount ?? 1 };
+  });
 
   const txClient = (buffer: { id: string; delta: number }[]) => ({
     transaction: { create: transactionCreate },
-    installment: { update: installmentUpdate },
+    installment: {
+      updateMany: installmentUpdateMany,
+      findUnique: installmentFindUnique,
+      findUniqueOrThrow: installmentFindUniqueOrThrow,
+    },
     wallet: {
+      updateMany: vi.fn(async ({ where, data }: any) => {
+        const result = await walletUpdateMany();
+        if (result.count === 0) return result;
+        buffer.push({ id: where.id, delta: -Number(data.balance.decrement.toString()) });
+        return result;
+      }),
       update: vi.fn(async ({ where, data }: any) => {
         buffer.push({ id: where.id, delta: Number(data.balance.increment.toString()) });
       }),
@@ -84,12 +107,35 @@ function makeDb() {
     installmentFindFirst,
     walletFindFirst,
     transactionCreate,
-    installmentUpdate,
+    installmentUpdateMany,
+    installmentFindUniqueOrThrow,
+    walletUpdateMany,
     net,
   };
 }
 
 describe('installment payment service', () => {
+  it('rejects a stale concurrent payment before creating another transfer', async () => {
+    const h = makeDb({ installmentClaimCount: 0 });
+    h.installmentFindFirst.mockResolvedValue(makeInstallment());
+    h.walletFindFirst.mockResolvedValue(makeSource());
+
+    await expect(createInstallmentPaymentService(h.db).payInstallment({
+      userId: 'user-1', installmentId: 'inst-1', sourceWalletId: 'asset-1', date: '2026-07-15',
+    })).rejects.toMatchObject({ statusCode: 409, code: 'CONFLICT' });
+    expect(h.transactionCreate).not.toHaveBeenCalled();
+  });
+
+  it('rejects a payment when the atomic source debit loses a balance race', async () => {
+    const h = makeDb({ walletDebitCount: 0 });
+    h.installmentFindFirst.mockResolvedValue(makeInstallment());
+    h.walletFindFirst.mockResolvedValue(makeSource());
+
+    await expect(createInstallmentPaymentService(h.db).payInstallment({
+      userId: 'user-1', installmentId: 'inst-1', sourceWalletId: 'asset-1', date: '2026-07-15',
+    })).rejects.toMatchObject({ statusCode: 400, code: 'INSUFFICIENT_FUNDS' });
+  });
+
   it('creates a repayment transfer, credits the debt wallet, and advances the term', async () => {
     const h = makeDb();
     h.installmentFindFirst.mockResolvedValue(makeInstallment({ paidTerms: 0, currentTerm: 1, installmentMonths: 3 }));
@@ -264,37 +310,16 @@ describe('installment payment service', () => {
     ).rejects.toMatchObject({ statusCode: 409, code: 'CONFLICT' });
 
     expect(h.transactionCreate).not.toHaveBeenCalled();
-    expect(h.installmentUpdate).not.toHaveBeenCalled();
+    expect(h.installmentUpdateMany).not.toHaveBeenCalled();
   });
 
   it('PM-STAB-006: rolls back the transaction record when the balance deduction fails', async () => {
-    const installmentUpdate = vi.fn();
-    const transactionCreate = vi.fn(async ({ data }: any) => ({ id: 'tx-pay', ...data }));
-    const walletUpdate = vi.fn(async () => {
-      throw new Error('balance update failed');
-    });
-
-    const db = {
-      installment: {
-        findFirst: vi.fn().mockResolvedValue(makeInstallment()),
-        update: installmentUpdate,
-      },
-      wallet: {
-        findFirst: vi.fn().mockResolvedValue(makeSource()),
-        update: walletUpdate,
-      },
-      transaction: { create: transactionCreate },
-      $transaction: vi.fn(async (cb: (tx: any) => Promise<unknown>) =>
-        cb({
-          transaction: { create: transactionCreate },
-          installment: { update: installmentUpdate },
-          wallet: { update: walletUpdate },
-        }),
-      ),
-    } as unknown as InstallmentPaymentPrismaClient;
+    const h = makeDb({ walletDebitError: new Error('balance update failed') });
+    h.installmentFindFirst.mockResolvedValue(makeInstallment());
+    h.walletFindFirst.mockResolvedValue(makeSource());
 
     await expect(
-      createInstallmentPaymentService(db).payInstallment({
+      createInstallmentPaymentService(h.db).payInstallment({
         userId: 'user-1',
         installmentId: 'inst-1',
         sourceWalletId: 'asset-1',
@@ -303,10 +328,10 @@ describe('installment payment service', () => {
       }),
     ).rejects.toThrow('balance update failed');
 
-    // The transaction row was created inside the same $transaction callback that
-    // threw — a real Prisma client rolls the whole callback back, so the term
-    // must not have been advanced.
-    expect(installmentUpdate).not.toHaveBeenCalled();
+    // The transfer row and installment claim live in the same database
+    // transaction, so the thrown debit rolls both changes back in Prisma.
+    expect(h.transactionCreate).toHaveBeenCalledOnce();
+    expect(h.installmentFindUniqueOrThrow).not.toHaveBeenCalled();
   });
 
   // Phase 37.2 — same TOCTOU bug class as the Phase 37.1 wallet-alias-delete
@@ -314,32 +339,13 @@ describe('installment payment service', () => {
   // the Installment row too) can race tx.installment.update inside this same
   // payment's transaction, surfacing as a raw Prisma P2025 without this fix.
   it('a concurrent delete racing the installment update never surfaces as a raw error', async () => {
-    const h = makeDb();
+    const h = makeDb({ installmentClaimCount: 0, installmentMissingAfterClaim: true });
     h.installmentFindFirst.mockResolvedValue(makeInstallment({ paidTerms: 0, currentTerm: 1, installmentMonths: 3 }));
     h.walletFindFirst.mockResolvedValue(makeSource());
-    let calls = 0;
-    h.installmentUpdate.mockImplementation(async ({ where, data }: any) => {
-      calls += 1;
-      if (calls === 1) return { id: where.id, ...data };
-      const err: Error & { code?: string } = new Error('Record to update not found.');
-      err.code = 'P2025';
-      throw err;
-    });
-
-    const pay = () => createInstallmentPaymentService(h.db).payInstallment({
-      userId: 'user-1',
-      installmentId: 'inst-1',
-      sourceWalletId: 'asset-1',
-      amount: D(2500000),
-      date: '2026-07-15',
-    });
-
-    const results = await Promise.allSettled([pay(), pay()]);
-
-    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
-    expect(rejected).toHaveLength(1);
-    expect(rejected[0].reason).toBeInstanceOf(InstallmentError);
-    expect(rejected[0].reason).toMatchObject({ statusCode: 404, code: 'NOT_FOUND', isOperational: true });
+    await expect(createInstallmentPaymentService(h.db).payInstallment({
+      userId: 'user-1', installmentId: 'inst-1', sourceWalletId: 'asset-1',
+      amount: D(2500000), date: '2026-07-15',
+    })).rejects.toMatchObject({ statusCode: 404, code: 'NOT_FOUND', isOperational: true });
+    expect(h.transactionCreate).not.toHaveBeenCalled();
   });
 });

@@ -11,7 +11,7 @@ const D = (n: number | string) => new Prisma.Decimal(n);
 const h = vi.hoisted(() => {
   const txClient = {
     transaction: { create: vi.fn(), update: vi.fn(), delete: vi.fn() },
-    wallet: { update: vi.fn() },
+    wallet: { update: vi.fn(), updateMany: vi.fn() },
     installment: { create: vi.fn(), update: vi.fn(), delete: vi.fn() },
   };
   const prismaMock = {
@@ -45,10 +45,15 @@ function buildApp(): Express {
 
 /** All balance writes issued inside the atomic block, as {id, delta:number}. */
 function balanceWrites() {
-  return h.txClient.wallet.update.mock.calls.map((c) => {
+  const direct = h.txClient.wallet.update.mock.calls.map((c) => {
     const arg = c[0] as { where: { id: string }; data: { balance: { increment: Prisma.Decimal } } };
     return { id: arg.where.id, delta: Number(arg.data.balance.increment.toString()) };
   });
+  const conditional = h.txClient.wallet.updateMany.mock.calls.map((c) => {
+    const arg = c[0] as { where: { id: string }; data: { balance: { decrement: Prisma.Decimal } } };
+    return { id: arg.where.id, delta: -Number(arg.data.balance.decrement.toString()) };
+  });
+  return [...direct, ...conditional];
 }
 const netFor = (id: string) => balanceWrites().filter((w) => w.id === id).reduce((a, w) => a + w.delta, 0);
 const aggregate = () => balanceWrites().reduce((a, w) => a + w.delta, 0);
@@ -60,12 +65,15 @@ beforeEach(() => {
   h.txClient.transaction.update.mockResolvedValue({ id: 't1', amount: D(0), type: 'EXPENSE', wallet: {}, category: null });
   h.txClient.transaction.delete.mockResolvedValue({ id: 't1' });
   h.txClient.installment.delete.mockResolvedValue({ id: 'i1' });
+  h.txClient.wallet.updateMany.mockResolvedValue({ count: 1 });
 });
 
 describe('create', () => {
   it('TRANSFER debits source, credits destination, and persists toWalletId', async () => {
     h.prismaMock.wallet.findFirst.mockImplementation(async ({ where }: { where: { id: string } }) =>
-      where.id === 'src' ? { id: 'src', type: 'CASH', balance: D(1000) } : where.id === 'dst' ? { id: 'dst' } : null
+      where.id === 'src'
+        ? { id: 'src', type: 'CASH', balance: D(1000) }
+        : where.id === 'dst' ? { id: 'dst', type: 'CASH', balance: D(0) } : null
     );
     h.txClient.transaction.create.mockResolvedValue({ id: 't1', amount: D(100), type: 'TRANSFER', wallet: {}, category: null });
 
@@ -122,7 +130,9 @@ describe('update', () => {
       id: 't1', type: 'TRANSFER', amount: D(100), walletId: 'src', toWalletId: 'dst', isInstallment: false,
     });
     h.prismaMock.wallet.findFirst.mockImplementation(async ({ where }: { where: { id: string } }) =>
-      where.id === 'src' ? { id: 'src', type: 'BANK', balance: D(1000) } : { id: 'dst' }
+      where.id === 'src'
+        ? { id: 'src', type: 'BANK', balance: D(1000) }
+        : { id: 'dst', type: 'CASH', balance: D(0) }
     );
     const res = await request(buildApp()).put('/tx/t1').send({ amount: 150 });
 
