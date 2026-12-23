@@ -116,6 +116,37 @@ export interface WalletBalanceClient {
   };
 }
 
+export interface ConditionalTransferClient extends WalletBalanceClient {
+  wallet: WalletBalanceClient['wallet'] & {
+    updateMany(args: {
+      where: { id: string; balance: { gte: Prisma.Decimal } };
+      data: { balance: { decrement: Prisma.Decimal } };
+    }): Promise<{ count: number }>;
+  };
+}
+
+/**
+ * Atomically debit a transfer source only while it still has enough balance,
+ * then credit the destination. The caller must run this inside a transaction;
+ * `false` means another writer consumed the available balance first.
+ */
+export async function applyTransferWithSufficientFunds(
+  txClient: ConditionalTransferClient,
+  input: { walletId: string; toWalletId: string; amount: Prisma.Decimal },
+): Promise<boolean> {
+  const debited = await txClient.wallet.updateMany({
+    where: { id: input.walletId, balance: { gte: input.amount } },
+    data: { balance: { decrement: input.amount } },
+  });
+  if (debited.count !== 1) return false;
+
+  await txClient.wallet.update({
+    where: { id: input.toWalletId },
+    data: { balance: { increment: input.amount } },
+  });
+  return true;
+}
+
 /**
  * Apply signed deltas to wallet balances using atomic DB increments
  * (Invariant 6 — no read-modify-write race). MUST be called inside an

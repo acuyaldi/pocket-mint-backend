@@ -180,6 +180,31 @@ describe.skipIf(!TEST_DATABASE_URL)('Prisma integration (disposable PostgreSQL)'
       expect(fromAfter.balance.toString()).toBe('10000');
       expect(toAfter.balance.toString()).toBe('0');
     });
+
+    it('allows only one of two concurrent transfers that would overdraw the source', async () => {
+      const userId = await createUser('transfer-race');
+      const from = await walletService().createWallet({ userId, name: 'From', type: 'BANK', balance: 100000 });
+      const toA = await walletService().createWallet({ userId, name: 'To A', type: 'CASH', balance: 0 });
+      const toB = await walletService().createWallet({ userId, name: 'To B', type: 'E_WALLET', balance: 0 });
+
+      const transfer = (toWalletId: string) => transactionService().createTransaction({
+        userId, type: 'TRANSFER', amount: 80000, walletId: from.id, toWalletId, date: '2026-01-07',
+      });
+      const results = await Promise.allSettled([transfer(toA.id), transfer(toB.id)]);
+
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      const rejected = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].reason).toMatchObject({ code: 'INSUFFICIENT_FUNDS' });
+
+      const [fromAfter, toAAfter, toBAfter] = await Promise.all([
+        db().wallet.findUniqueOrThrow({ where: { id: from.id } }),
+        db().wallet.findUniqueOrThrow({ where: { id: toA.id } }),
+        db().wallet.findUniqueOrThrow({ where: { id: toB.id } }),
+      ]);
+      expect(fromAfter.balance.toString()).toBe('20000');
+      expect(toAAfter.balance.plus(toBAfter.balance).toString()).toBe('80000');
+    });
   });
 
   describe('createTransaction relations option', () => {
@@ -268,6 +293,41 @@ describe.skipIf(!TEST_DATABASE_URL)('Prisma integration (disposable PostgreSQL)'
       await expect(
         installmentPaymentService().payInstallment({ userId, installmentId, sourceWalletId: bank.id, date: '2026-04-10' }),
       ).rejects.toMatchObject({ code: 'CONFLICT' });
+    });
+
+    it('claims an installment term once when two payments race', async () => {
+      const userId = await createUser('installment-race');
+      const card = await walletService().createWallet({ userId, name: 'Card', type: 'CREDIT_CARD', balance: 0, creditLimit: 1000000 });
+      const bank = await walletService().createWallet({ userId, name: 'Bank', type: 'BANK', balance: 500000 });
+      const category = await db().category.create({ data: { userId, name: 'Belanja', type: 'EXPENSE' } });
+      const tx = await transactionService().createTransaction({
+        userId, type: 'EXPENSE', amount: 100000, walletId: card.id, categoryId: category.id,
+        date: '2026-01-08', billingMode: 'INSTALLMENT', installmentMonths: 2, interestRate: 0,
+        firstDueDate: '2026-02-10',
+      });
+
+      const pay = () => installmentPaymentService().payInstallment({
+        userId, installmentId: tx.installmentId!, sourceWalletId: bank.id, date: '2026-02-10',
+      });
+      const results = await Promise.allSettled([pay(), pay()]);
+
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      const rejected = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].reason).toMatchObject({ code: 'CONFLICT' });
+
+      const [installment, bankAfter, cardAfter, repayments] = await Promise.all([
+        db().installment.findUniqueOrThrow({ where: { id: tx.installmentId! } }),
+        db().wallet.findUniqueOrThrow({ where: { id: bank.id } }),
+        db().wallet.findUniqueOrThrow({ where: { id: card.id } }),
+        db().transaction.count({
+          where: { userId, walletId: bank.id, toWalletId: card.id, type: 'TRANSFER' },
+        }),
+      ]);
+      expect(installment.paidTerms).toBe(1);
+      expect(bankAfter.balance.toString()).toBe('450000');
+      expect(cardAfter.balance.toString()).toBe('-50000');
+      expect(repayments).toBe(1);
     });
   });
 

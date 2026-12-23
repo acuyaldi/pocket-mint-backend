@@ -92,6 +92,31 @@ function createInstallmentPaymentService(db) {
         // into the existing InstallmentError 404 instead of an unhandled 500 —
         // same TOCTOU bug class as the Phase 37.1 wallet-alias fix.
         return (0, prismaErrors_1.withPrismaErrorTranslation)(() => db.$transaction(async (tx) => {
+            const claim = await tx.installment.updateMany({
+                where: {
+                    id: installment.id,
+                    userId: input.userId,
+                    status: client_1.InstallmentStatus.ACTIVE,
+                    paidTerms: installment.paidTerms,
+                    currentTerm: installment.currentTerm,
+                },
+                data: {
+                    currentTerm: nextTerm,
+                    paidTerms: nextPaidTerms,
+                    nextDueDate,
+                    status: nextStatus,
+                },
+            });
+            if (claim.count !== 1) {
+                const current = await tx.installment.findUnique({
+                    where: { id: installment.id },
+                    select: { userId: true },
+                });
+                if (!current || current.userId !== input.userId) {
+                    throw new installment_errors_1.InstallmentError('Cicilan tidak ditemukan', 404, 'NOT_FOUND');
+                }
+                throw new installment_errors_1.InstallmentError('Cicilan sudah berubah oleh pembayaran lain', 409, 'CONFLICT');
+            }
             const transaction = await tx.transaction.create({
                 data: {
                     userId: input.userId,
@@ -105,20 +130,16 @@ function createInstallmentPaymentService(db) {
                 },
                 include: INSTALLMENT_PAYMENT_INCLUDE,
             });
-            await (0, transactionBalance_1.applyBalanceDeltas)(tx, (0, transactionBalance_1.computeBalanceEffect)({
-                type: 'TRANSFER',
-                amount,
+            const transferred = await (0, transactionBalance_1.applyTransferWithSufficientFunds)(tx, {
                 walletId: input.sourceWalletId,
                 toWalletId: installment.walletId,
-            }));
-            const updated = await tx.installment.update({
+                amount,
+            });
+            if (!transferred) {
+                throw new installment_errors_1.InstallmentError('Saldo rekening sumber tidak cukup', 400, 'INSUFFICIENT_FUNDS');
+            }
+            const updated = await tx.installment.findUniqueOrThrow({
                 where: { id: installment.id },
-                data: {
-                    currentTerm: nextTerm,
-                    paidTerms: nextPaidTerms,
-                    nextDueDate,
-                    status: nextStatus,
-                },
                 include: PAID_INSTALLMENT_INCLUDE,
             });
             return { transaction, installment: updated };

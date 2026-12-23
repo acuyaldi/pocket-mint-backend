@@ -15,6 +15,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.computeBalanceEffect = computeBalanceEffect;
 exports.reverseBalanceEffect = reverseBalanceEffect;
+exports.applyTransferWithSufficientFunds = applyTransferWithSufficientFunds;
 exports.applyBalanceDeltas = applyBalanceDeltas;
 exports.reconcileWalletBalances = reconcileWalletBalances;
 const client_1 = require("../generated/prisma/client");
@@ -69,6 +70,24 @@ function computeBalanceEffect(input) {
 /** Deltas to undo a persisted transaction's effect — the exact negation of create. */
 function reverseBalanceEffect(input) {
     return computeBalanceEffect(input).map((d) => ({ walletId: d.walletId, amount: d.amount.negated() }));
+}
+/**
+ * Atomically debit a transfer source only while it still has enough balance,
+ * then credit the destination. The caller must run this inside a transaction;
+ * `false` means another writer consumed the available balance first.
+ */
+async function applyTransferWithSufficientFunds(txClient, input) {
+    const debited = await txClient.wallet.updateMany({
+        where: { id: input.walletId, balance: { gte: input.amount } },
+        data: { balance: { decrement: input.amount } },
+    });
+    if (debited.count !== 1)
+        return false;
+    await txClient.wallet.update({
+        where: { id: input.toWalletId },
+        data: { balance: { increment: input.amount } },
+    });
+    return true;
 }
 /**
  * Apply signed deltas to wallet balances using atomic DB increments

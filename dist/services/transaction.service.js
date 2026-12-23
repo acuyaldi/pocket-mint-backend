@@ -31,6 +31,17 @@ const transaction_types_1 = require("./transaction.types");
 const VALID_TYPES = ['INCOME', 'EXPENSE', 'TRANSFER'];
 const CREDIT_WALLET_TYPES = ['CREDIT_CARD', 'PAYLATER'];
 exports.TRANSFER_SOURCE_TYPES = ['CASH', 'BANK', 'E_WALLET'];
+function positiveMoney(input, message, code) {
+    try {
+        const value = (0, installment_1.toMoney)(new client_1.Prisma.Decimal(input));
+        if (!value.isFinite() || value.lessThanOrEqualTo(0))
+            throw new Error('invalid money');
+        return value;
+    }
+    catch {
+        throw new transaction_errors_1.TransactionError(message, 400, code);
+    }
+}
 /**
  * Map a Prisma FK violation to the same 400 the controller used to return.
  *
@@ -79,9 +90,10 @@ function createTransactionService(db) {
             throw new transaction_errors_1.TransactionError(`type is required and must be one of: ${VALID_TYPES.join(', ')}`, 400, 'BAD_REQUEST');
         }
         const { amount } = input;
-        if (amount === undefined || amount === null || isNaN(Number(amount)) || Number(amount) <= 0) {
+        if (amount === undefined || amount === null) {
             throw new transaction_errors_1.TransactionError('amount is required and must be a positive number', 400, 'BAD_REQUEST');
         }
+        const amountDecimal = positiveMoney(amount, 'amount is required and must be a positive number', 'BAD_REQUEST');
         if (type === 'TRANSFER' && !toWalletId) {
             throw new transaction_errors_1.TransactionError('toWalletId is required for TRANSFER transactions', 400, 'BAD_REQUEST');
         }
@@ -95,7 +107,6 @@ function createTransactionService(db) {
         catch (error) {
             throw new transaction_errors_1.TransactionError(error instanceof Error ? error.message : 'date must be a valid date', 400, 'BAD_REQUEST');
         }
-        const numAmount = Number(amount);
         const wallet = await client.wallet.findFirst({ where: { id: resolvedWalletId, userId } });
         if (!wallet) {
             throw new transaction_errors_1.TransactionError('Wallet tidak ditemukan', 404, 'NOT_FOUND');
@@ -105,14 +116,17 @@ function createTransactionService(db) {
                 throw new transaction_errors_1.TransactionError('Sumber transfer harus Kas, Bank, atau E-Wallet', 400, 'INVALID_TRANSFER');
             }
             const sourceBalance = new client_1.Prisma.Decimal(wallet.balance ?? 0);
-            if (sourceBalance.lessThan(numAmount)) {
+            if (sourceBalance.lessThan(amountDecimal)) {
                 throw new transaction_errors_1.TransactionError('Saldo sumber tidak mencukupi', 400, 'INSUFFICIENT_FUNDS');
             }
         }
         if (type === 'TRANSFER' && toWalletId) {
-            const toWallet = await client.wallet.findFirst({ where: { id: toWalletId, userId }, select: { id: true } });
+            const toWallet = await client.wallet.findFirst({ where: { id: toWalletId, userId }, select: { id: true, type: true } });
             if (!toWallet) {
                 throw new transaction_errors_1.TransactionError('Wallet tujuan tidak ditemukan', 404, 'NOT_FOUND');
+            }
+            if (!exports.TRANSFER_SOURCE_TYPES.includes(toWallet.type)) {
+                throw new transaction_errors_1.TransactionError('Transfer ke wallet utang harus melalui pembayaran tagihan', 400, 'INVALID_TRANSFER');
             }
         }
         if (type === 'TRANSFER' && categoryId) {
@@ -160,7 +174,7 @@ function createTransactionService(db) {
                     throw new transaction_errors_1.TransactionError('Bunga tidak valid', 400, 'BAD_REQUEST');
                 const interestRateDecimal = new client_1.Prisma.Decimal(parsedInterestRate);
                 const { totalAmount, totalInterest, grandTotal, monthlyAmount } = (0, installment_1.computeInstallmentPlan)({
-                    principal: new client_1.Prisma.Decimal(numAmount),
+                    principal: amountDecimal,
                     interestRatePctPerMonth: interestRateDecimal,
                     months: installmentMonths,
                 });
@@ -235,7 +249,6 @@ function createTransactionService(db) {
                 });
             }
             // ─── Regular transaction ──────────────────────────────────────────────
-            const amountDecimal = new client_1.Prisma.Decimal(numAmount);
             const destWalletId = type === 'TRANSFER' ? toWalletId : null;
             return await inTransaction(async (tx) => {
                 const created = await tx.transaction.create({
@@ -253,12 +266,24 @@ function createTransactionService(db) {
                     include,
                 });
                 // One source of truth for the balance effect → reversible on update/delete.
-                await (0, transactionBalance_1.applyBalanceDeltas)(tx, (0, transactionBalance_1.computeBalanceEffect)({
-                    type: type,
-                    amount: amountDecimal,
-                    walletId: resolvedWalletId,
-                    toWalletId: destWalletId,
-                }));
+                if (type === 'TRANSFER') {
+                    const transferred = await (0, transactionBalance_1.applyTransferWithSufficientFunds)(tx, {
+                        walletId: resolvedWalletId,
+                        toWalletId: destWalletId,
+                        amount: amountDecimal,
+                    });
+                    if (!transferred) {
+                        throw new transaction_errors_1.TransactionError('Saldo sumber tidak mencukupi', 400, 'INSUFFICIENT_FUNDS');
+                    }
+                }
+                else {
+                    await (0, transactionBalance_1.applyBalanceDeltas)(tx, (0, transactionBalance_1.computeBalanceEffect)({
+                        type: type,
+                        amount: amountDecimal,
+                        walletId: resolvedWalletId,
+                        toWalletId: destWalletId,
+                    }));
+                }
                 return created;
             });
         }
@@ -277,9 +302,9 @@ function createTransactionService(db) {
         if (type && !VALID_TYPES.includes(type)) {
             throw new transaction_errors_1.TransactionError(`Invalid type. Allowed: ${VALID_TYPES.join(', ')}`, 400, 'BAD_REQUEST');
         }
-        if (amount !== undefined && (isNaN(Number(amount)) || Number(amount) <= 0)) {
-            throw new transaction_errors_1.TransactionError('amount must be a positive number', 400, 'INVALID_AMOUNT');
-        }
+        const parsedAmount = amount !== undefined
+            ? positiveMoney(amount, 'amount must be a positive number', 'INVALID_AMOUNT')
+            : undefined;
         let parsedDate;
         if (date) {
             try {
@@ -306,7 +331,7 @@ function createTransactionService(db) {
             throw new transaction_errors_1.TransactionError('Transfer lama tidak bisa diubah; hapus lalu buat ulang', 409, 'CONFLICT');
         }
         const newType = (type ?? existing.type);
-        const newAmount = amount !== undefined ? new client_1.Prisma.Decimal(Number(amount)) : existing.amount;
+        const newAmount = parsedAmount ?? existing.amount;
         const newWalletId = walletId ?? existing.walletId;
         const newToWalletId = newType === 'TRANSFER' ? (toWalletId ?? existing.toWalletId ?? null) : null;
         // Fetch the target wallet whenever it might change (explicit walletId) or its
@@ -340,9 +365,12 @@ function createTransactionService(db) {
             if (sourceWallet.balance.lessThan(newAmount)) {
                 throw new transaction_errors_1.TransactionError('Saldo sumber tidak mencukupi', 400, 'INSUFFICIENT_FUNDS');
             }
-            const destWallet = await db.wallet.findFirst({ where: { id: newToWalletId, userId }, select: { id: true } });
+            const destWallet = await db.wallet.findFirst({ where: { id: newToWalletId, userId }, select: { id: true, type: true } });
             if (!destWallet) {
                 throw new transaction_errors_1.TransactionError('Wallet tujuan tidak ditemukan', 404, 'WALLET_NOT_FOUND');
+            }
+            if (!exports.TRANSFER_SOURCE_TYPES.includes(destWallet.type)) {
+                throw new transaction_errors_1.TransactionError('Transfer ke wallet utang harus melalui pembayaran tagihan', 400, 'INVALID_TRANSFER');
             }
         }
         if (newType === 'TRANSFER' && categoryId) {
@@ -387,12 +415,24 @@ function createTransactionService(db) {
                     include: transaction_types_1.TRANSACTION_INCLUDE,
                 });
                 // 3. Apply the NEW effect.
-                await (0, transactionBalance_1.applyBalanceDeltas)(tx, (0, transactionBalance_1.computeBalanceEffect)({
-                    type: newType,
-                    amount: newAmount,
-                    walletId: newWalletId,
-                    toWalletId: newToWalletId,
-                }));
+                if (newType === 'TRANSFER') {
+                    const transferred = await (0, transactionBalance_1.applyTransferWithSufficientFunds)(tx, {
+                        walletId: newWalletId,
+                        toWalletId: newToWalletId,
+                        amount: newAmount,
+                    });
+                    if (!transferred) {
+                        throw new transaction_errors_1.TransactionError('Saldo sumber tidak mencukupi', 400, 'INSUFFICIENT_FUNDS');
+                    }
+                }
+                else {
+                    await (0, transactionBalance_1.applyBalanceDeltas)(tx, (0, transactionBalance_1.computeBalanceEffect)({
+                        type: newType,
+                        amount: newAmount,
+                        walletId: newWalletId,
+                        toWalletId: newToWalletId,
+                    }));
+                }
                 return updated;
             });
         }
