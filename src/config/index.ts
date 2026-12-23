@@ -15,15 +15,20 @@ import { loadChannelWorkerConfig } from '../channels/workerConfig';
 
 // ---------------- parsing helpers ----------------
 
+const parsingProblems: string[] = [];
+
 function str(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
 }
 
-function bool(value: string | undefined, fallback: boolean): boolean {
+function bool(value: string | undefined, fallback: boolean, name: string): boolean {
   const v = str(value)?.toLowerCase();
   if (v === undefined) return fallback;
-  return v === 'true' || v === '1' || v === 'yes';
+  if (v === 'true' || v === '1' || v === 'yes') return true;
+  if (v === 'false' || v === '0' || v === 'no') return false;
+  parsingProblems.push(`${name} must be true/false, 1/0, or yes/no.`);
+  return fallback;
 }
 
 function int(value: string | undefined, fallback: number): number {
@@ -39,10 +44,15 @@ function int(value: string | undefined, fallback: number): number {
  */
 function parseTrustProxy(value: string | undefined): boolean | number {
   const v = str(value)?.toLowerCase();
-  if (v === undefined || v === 'false') return false;
-  if (v === 'true') return true;
+  if (v === undefined || v === 'false' || v === '0') return false;
+  if (v === 'true') {
+    parsingProblems.push('TRUST_PROXY=true is unsafe; use false/0 or an explicit proxy hop count.');
+    return false;
+  }
   const n = Number(v);
-  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : false;
+  if (/^[1-9]\d*$/.test(v) && Number.isSafeInteger(n)) return n;
+  parsingProblems.push('TRUST_PROXY must be false/0 or a positive integer proxy hop count.');
+  return false;
 }
 
 // ---------------- server ----------------
@@ -139,7 +149,7 @@ export const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
  * instance.
  */
 export const rateLimitConfig = {
-  enabled: bool(process.env.RATE_LIMIT_ENABLED, true),
+  enabled: bool(process.env.RATE_LIMIT_ENABLED, true, 'RATE_LIMIT_ENABLED'),
   windowMs: int(process.env.RATE_LIMIT_WINDOW_MS, 15 * 60_000),
   /** Max requests per window for general API traffic. */
   max: int(process.env.RATE_LIMIT_MAX, 300),
@@ -184,6 +194,10 @@ export const corsConfig = {
 export function validateConfig(): void {
   const fatal: string[] = [];
   const warnings: string[] = [];
+
+  for (const problem of parsingProblems) {
+    (isProduction ? fatal : warnings).push(problem);
+  }
 
   // Authentication is JWT-only: with no verification key source, every request
   // fails 401 (verification can never silently disable itself into an open

@@ -173,4 +173,19 @@ describe('validateConfig (production)', () => {
     });
     expect(() => validateConfig()).not.toThrow();
   });
+
+  it('rejects TRUST_PROXY=true because clients could spoof the full forwarded chain', async () => {
+    const { validateConfig } = await loadConfig({ TRUST_PROXY: 'true' });
+    expect(() => validateConfig()).toThrow(/TRUST_PROXY/);
+  });
+
+  it('rejects malformed TRUST_PROXY values instead of silently disabling proxy trust', async () => {
+    const { validateConfig } = await loadConfig({ TRUST_PROXY: 'one' });
+    expect(() => validateConfig()).toThrow(/TRUST_PROXY/);
+  });
+
+  it('rejects malformed RATE_LIMIT_ENABLED values instead of silently disabling limits', async () => {
+    const { validateConfig } = await loadConfig({ RATE_LIMIT_ENABLED: 'tru' });
+    expect(() => validateConfig()).toThrow(/RATE_LIMIT_ENABLED/);
+  });
 });
