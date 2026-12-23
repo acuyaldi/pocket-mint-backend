@@ -188,7 +188,19 @@ describe.skipIf(!url)('Assistant financial drafts (disposable PostgreSQL)', () =
     const prepared = await request(server).post('/execute').set('x-test-user', user.id).send(draftBody(wallet.id, category.id));
     const draftId = prepared.body.data.data.draftId;
     const confirmed = await request(server).post(`/drafts/${draftId}/confirm`).set('x-test-user', user.id).set('Idempotency-Key', 'delete-restrict-key');
-    await expect(resources!.prisma.transaction.delete({ where: { id: confirmed.body.data.transactionId } })).rejects.toMatchObject({ cause: { code: '23001' } });
+    await expect(
+      resources!.prisma.transaction.delete({ where: { id: confirmed.body.data.transactionId } }),
+    ).rejects.toMatchObject({
+      code: 'P2003',
+      meta: {
+        driverAdapterError: {
+          cause: {
+            kind: 'RestrictViolation',
+            constraint: { index: 'assistant_financial_drafts_transaction_id_fkey' },
+          },
+        },
+      },
+    });
   });
 
   it('rejects cross-user confirmation without revealing ownership', async () => {

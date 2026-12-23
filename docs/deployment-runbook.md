@@ -46,7 +46,7 @@ else reads `process.env`.
 | `SUPABASE_JWT_AUD` | optional | no | `authenticated` | Always verified. |
 | `SUPABASE_JWT_ISSUER` | recommended | no | derived from `SUPABASE_URL` | Verified only when set/derivable. Pin it explicitly in Mode A (see §2). |
 | `CORS_ALLOWED_ORIGINS` | required | no | dev localhost only | Comma-separated exact origins. Empty in prod is **fatal**. No wildcard. |
-| `RATE_LIMIT_ENABLED` | optional | no | `true` | |
+| `RATE_LIMIT_ENABLED` | optional | no | `true` | Accepts only `true/false`, `1/0`, or `yes/no`; malformed values are fatal in production. |
 | `RATE_LIMIT_WINDOW_MS` | optional | no | `900000` (15 min) | |
 | `RATE_LIMIT_MAX` | optional | no | `300` | Per-IP general limit / window. |
 | `RATE_LIMIT_MUTATION_MAX` | optional | no | `60` | Per-user write limit / window. |
@@ -59,7 +59,8 @@ header path. These are fully retired; presence in a deploy secret is a leftover
 to delete.
 
 Startup fails loudly (throws in `validateConfig()`) in production when: no JWT
-source is configured, or `CORS_ALLOWED_ORIGINS` is empty.
+source is configured, `CORS_ALLOWED_ORIGINS` is empty, a boolean setting is
+malformed, or `TRUST_PROXY` is `true`/not an explicit hop count.
 
 ---
 
@@ -101,7 +102,8 @@ Policy in [`src/middleware/cors.ts`](../src/middleware/cors.ts):
 
 - Exact-origin allowlist from `CORS_ALLOWED_ORIGINS`; no wildcard; empty in prod
   is fatal.
-- Allowed request headers: **`Authorization`, `Content-Type` only**. Legacy
+- Allowed request headers: **`Authorization`, `Content-Type`, and
+  `Idempotency-Key`**. Legacy
   `x-api-key` / `x-user-id` / `x-user-email` are rejected (not advertised).
 - `credentials: false` — API uses Bearer header auth, not cookies (matches
   actual usage).
@@ -142,8 +144,8 @@ manifest). Setting `TRUST_PROXY` correctly is a **manual per-platform decision**
   according to the trusted hop count.
 - Set `TRUST_PROXY` to the number of proxy hops the platform actually puts in
   front of the app: `1` behind a single load balancer / reverse proxy (Render,
-  Railway, Fly, Nginx). Never `true` — that trusts an arbitrary `X-Forwarded-For`
-  chain and lets a client spoof its rate-limit key.
+  Railway, Fly, Nginx). `true` is rejected at startup — trusting an arbitrary
+  `X-Forwarded-For` chain would let a client spoof its rate-limit key.
 - If unsure, start with `0` (trust none; keys by socket IP) and raise only after
   confirming the hop count.
 
