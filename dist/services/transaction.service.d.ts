@@ -8,6 +8,13 @@ export declare function createTransactionService(db: TransactionPrismaClient): {
         }): Promise<TransactionWithRelations>;
         (input: CreateTransactionInput, options: CreateTransactionOptions & {
             relations: false;
+            includeWalletNames: true;
+        }): Promise<Transaction & {
+            walletName: string;
+            toWalletName: string | null;
+        }>;
+        (input: CreateTransactionInput, options: CreateTransactionOptions & {
+            relations: false;
         }): Promise<Transaction>;
     };
     updateTransaction: (input: UpdateTransactionInput) => Promise<TransactionWithRelations>;
@@ -19,6 +26,13 @@ export declare const transactionService: {
         (input: CreateTransactionInput, options?: CreateTransactionOptions & {
             relations?: undefined;
         }): Promise<TransactionWithRelations>;
+        (input: CreateTransactionInput, options: CreateTransactionOptions & {
+            relations: false;
+            includeWalletNames: true;
+        }): Promise<Transaction & {
+            walletName: string;
+            toWalletName: string | null;
+        }>;
         (input: CreateTransactionInput, options: CreateTransactionOptions & {
             relations: false;
         }): Promise<Transaction>;

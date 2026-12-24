@@ -67,10 +67,13 @@ A claimed key that fails synchronously — a business-level error raised before 
 
 - `GET /conversations?page=1&limit=20`
 - `GET /conversations/:conversationId?page=1&limit=20`
+- `GET /conversations/:conversationId?order=recent&page=1&limit=20` starts with the newest messages. Higher pages contain older messages. Items within each page remain chronological.
 
 Pagination defaults to 20 and caps at 100. Lists contain owned summaries only. Each summary includes a `title` — the conversation's first USER message, truncated to 160 characters, used for display — distinct from `lastMessage`, the latest message of any role, used for preview text. History returns stable chronological canonical messages with plain-text `content` and `source`, allowing clients to distinguish original input, canonical fallback, safe request summary, deterministic output, and safe errors. Owner IDs, audit JSON, provider payloads, stack traces, and database internals are omitted.
 
 Unsupported intents and malformed arguments establish a durable rejected turn with constant safe USER and ASSISTANT messages, but never create a tool-execution row or invoke a finance-domain handler. Raw unvalidated arguments are not persisted.
+
+A successful draft confirmation persists one canonical Assistant receipt in the same transaction as the financial write. Replaying the confirmation does not add another message. The conversation remains active so the receipt is visible on reload and the user can continue in the same thread.
 
 Each conversation summary also includes `sourceChannels: ('WEB' | 'TELEGRAM')[]` — the distinct channels that produced at least one of its turns (Phase 30) — and `GET /conversations/:conversationId` returns `channel: 'WEB' | 'TELEGRAM'` per turn. Both default to `WEB`; only these two safe labels ever appear, never a Telegram chat/sender/user id or any other provider identifier.
 

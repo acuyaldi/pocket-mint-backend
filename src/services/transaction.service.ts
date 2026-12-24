@@ -99,8 +99,9 @@ export function createTransactionService(db: TransactionPrismaClient) {
    * destination, and category ownership → (installment branch or) atomic write.
    */
   function createTransaction(input: CreateTransactionInput, options?: CreateTransactionOptions & { relations?: undefined }): Promise<TransactionWithRelations>;
+  function createTransaction(input: CreateTransactionInput, options: CreateTransactionOptions & { relations: false; includeWalletNames: true }): Promise<Transaction & { walletName: string; toWalletName: string | null }>;
   function createTransaction(input: CreateTransactionInput, options: CreateTransactionOptions & { relations: false }): Promise<Transaction>;
-  async function createTransaction(input: CreateTransactionInput, options: CreateTransactionOptions = {}): Promise<TransactionWithRelations | Transaction> {
+  async function createTransaction(input: CreateTransactionInput, options: CreateTransactionOptions = {}): Promise<TransactionWithRelations | Transaction | (Transaction & { walletName: string; toWalletName: string | null })> {
     const client = options.transaction ?? db;
     const include = options.relations === false ? undefined : TRANSACTION_INCLUDE;
     const inTransaction = <T>(work: (tx: typeof client) => Promise<T>): Promise<T> =>
@@ -155,8 +156,9 @@ export function createTransactionService(db: TransactionPrismaClient) {
       }
     }
 
+    let toWalletName: string | null = null;
     if (type === 'TRANSFER' && toWalletId) {
-      const toWallet = await client.wallet.findFirst({ where: { id: toWalletId, userId }, select: { id: true, type: true } });
+      const toWallet = await client.wallet.findFirst({ where: { id: toWalletId, userId }, select: { id: true, type: true, name: true } });
       if (!toWallet) {
         throw new TransactionError('Wallet tujuan tidak ditemukan', 404, 'NOT_FOUND');
       }
@@ -167,7 +169,12 @@ export function createTransactionService(db: TransactionPrismaClient) {
           'INVALID_TRANSFER',
         );
       }
+      toWalletName = toWallet.name;
     }
+
+    const withWalletNames = <T extends Transaction>(transaction: T) => options.includeWalletNames
+      ? { ...transaction, walletName: wallet.name, toWalletName }
+      : transaction;
 
     if (type === 'TRANSFER' && categoryId) {
       throw new TransactionError('Transfer tidak menggunakan kategori', 400, 'BAD_REQUEST');
@@ -296,7 +303,7 @@ export function createTransactionService(db: TransactionPrismaClient) {
           // Deduct the full debt (grandTotal), locked on the wallet at create.
           await tx.wallet.update({ where: { id: resolvedWalletId }, data: { balance: { decrement: grandTotal } } });
           await tx.installment.update({ where: { id: installment.id }, data: { balanceDeducted: true } });
-          return created;
+          return withWalletNames(created);
         });
       }
 
@@ -339,7 +346,7 @@ export function createTransactionService(db: TransactionPrismaClient) {
             })
           );
         }
-        return created;
+        return withWalletNames(created);
       });
     } catch (err) {
       rethrowCreate(err);

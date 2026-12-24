@@ -39,6 +39,23 @@ describe.skipIf(!url)('Assistant conversation service (disposable PostgreSQL)', 
     expect(detail.conversation.lastActivityAt.getTime()).toBeGreaterThanOrEqual(before.getTime());
   });
 
+  it('paginates from the newest messages while keeping each page chronological', async () => {
+    const owner = await user('recent-history');
+    const conversations = service();
+    const turn = await conversations.beginTurn({ userId: owner, correlationId: 'recent-1', intent: 'read', locale: 'id-ID', content: 'first', source: 'USER_PROVIDED' });
+    await db().assistantMessage.updateMany({ where: { turnId: turn.turnId }, data: { createdAt: new Date('2026-01-01') } });
+    await db().assistantMessage.createMany({ data: [
+      { conversationId: turn.conversationId, turnId: turn.turnId, role: 'ASSISTANT', source: 'CANONICAL_FALLBACK', content: 'second', createdAt: new Date('2026-01-02') },
+      { conversationId: turn.conversationId, turnId: turn.turnId, role: 'ASSISTANT', source: 'CANONICAL_FALLBACK', content: 'third', createdAt: new Date('2026-01-03') },
+    ] });
+    const recent = await conversations.getOwnedConversation(owner, turn.conversationId, 1, 2, true);
+    const older = await conversations.getOwnedConversation(owner, turn.conversationId, 2, 2, true);
+    expect(recent.messages.items.map(({ content }) => content)).toEqual(['second', 'third']);
+    expect(recent.messages.hasMore).toBe(true);
+    expect(older.messages.items.map(({ content }) => content)).toEqual(['first']);
+    expect(older.messages.hasMore).toBe(false);
+  });
+
   it('makes unknown and cross-user IDs indistinguishable and scopes listing', async () => {
     const owner = await user('owner-a'); const other = await user('owner-b');
     const turn = await service().beginTurn({ userId: owner, correlationId: `corr-${Date.now()}`, intent: 'x', locale: 'id-ID', content: 'safe', source: 'SAFE_REQUEST_SUMMARY' });

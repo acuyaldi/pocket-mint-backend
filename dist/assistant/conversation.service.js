@@ -290,12 +290,13 @@ function createAssistantConversationService(db) {
                 sourceChannels: sourceChannelsOf(channelsByConversationId.get(row.id) ?? []),
             })), page: p.page, limit: p.limit, total, hasMore: p.skip + rows.length < total };
     }
-    async function getOwnedConversation(userId, id, page, limit) {
+    async function getOwnedConversation(userId, id, page, limit, recentFirst = false) {
         const conversation = await owned(userId, id);
         const p = pageArgs(page, limit);
         const where = { conversationId: id };
+        const order = recentFirst ? 'desc' : 'asc';
         const [messages, total, turns] = await Promise.all([
-            db.assistantMessage.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], skip: p.skip, take: p.limit }),
+            db.assistantMessage.findMany({ where, orderBy: [{ createdAt: order }, { id: order }], skip: p.skip, take: p.limit }),
             db.assistantMessage.count({ where }),
             db.assistantTurn.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: {
                     id: true, correlationId: true, status: true, intent: true, safeErrorCode: true, startedAt: true, finishedAt: true, channel: true,
@@ -328,7 +329,7 @@ function createAssistantConversationService(db) {
                 updatedAt: conversation.updatedAt, lastActivityAt: conversation.lastActivityAt,
                 sourceChannels: sourceChannelsOf(turns.map((turn) => turn.channel)),
             },
-            messages: { items: messages, page: p.page, limit: p.limit, total, hasMore: p.skip + messages.length < total },
+            messages: { items: (recentFirst ? messages.reverse() : messages), page: p.page, limit: p.limit, total, hasMore: p.skip + messages.length < total },
             turns: turns.map((turn) => ({
                 ...turn,
                 deliveryStatus: resolveDeliveryStatus(turn.channel, deliveryStatusByTurnId.get(turn.id)),

@@ -70,7 +70,7 @@ export declare function createAssistantConversationService(db: PrismaClient): {
         transaction?: Prisma.TransactionClient;
     }) => Promise<void>;
     listOwnedConversations: (userId: string, page?: number, limit?: number) => Promise<Page<ConversationSummaryDto>>;
-    getOwnedConversation: (userId: string, id: string, page?: number, limit?: number) => Promise<{
+    getOwnedConversation: (userId: string, id: string, page?: number, limit?: number, recentFirst?: boolean) => Promise<{
         conversation: {
             id: string;
             status: import("@/generated/prisma").$Enums.AssistantConversationStatus;

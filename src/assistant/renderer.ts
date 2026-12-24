@@ -47,6 +47,10 @@ function formatRupiah(value: number): string {
 
 // ---- Renderer ----------------------------------------------------------------
 
+export function renderCommittedTransaction(amount: number, wallet: string | undefined, description: string | null): string {
+  return ['Transaksi tersimpan', formatRupiah(amount), wallet, description].filter(Boolean).join(' · ');
+}
+
 export function renderMonthlySpendingSummary(
   data: MonthlySpendingSummaryOutput,
 ): string {

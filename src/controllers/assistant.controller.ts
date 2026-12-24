@@ -190,7 +190,7 @@ export function createAssistantControllers(
     try {
       const userId = getAuthenticatedUserId(req);
       if (!userId) return sendError(res, 'Unauthorized', 401);
-      sendSuccess(res, await conversations.getOwnedConversation(userId, routeId(req.params.conversationId), intQuery(req.query.page), intQuery(req.query.limit)));
+      sendSuccess(res, await conversations.getOwnedConversation(userId, routeId(req.params.conversationId), intQuery(req.query.page), intQuery(req.query.limit), req.query.order === 'recent'));
     } catch (error) { forwardError(error, res, next); }
   }
 
