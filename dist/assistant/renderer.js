@@ -11,6 +11,7 @@
 // always produces the same output.
 // ============================================================
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.renderCommittedTransaction = renderCommittedTransaction;
 exports.renderMonthlySpendingSummary = renderMonthlySpendingSummary;
 // ---- Month name helper ------------------------------------------------------
 const MONTH_NAMES_ID = {
@@ -41,6 +42,9 @@ function formatRupiah(value) {
     return `${sign}Rp${formatted}`;
 }
 // ---- Renderer ----------------------------------------------------------------
+function renderCommittedTransaction(amount, wallet, description) {
+    return ['Transaksi tersimpan', formatRupiah(amount), wallet, description].filter(Boolean).join(' · ');
+}
 function renderMonthlySpendingSummary(data) {
     const monthLabel = formatMonthId(data.month);
     // No transactions at all

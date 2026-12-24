@@ -326,12 +326,13 @@ export function createAssistantConversationService(db: PrismaClient) {
     })), page: p.page, limit: p.limit, total, hasMore: p.skip + rows.length < total };
   }
 
-  async function getOwnedConversation(userId: string, id: string, page?: number, limit?: number) {
+  async function getOwnedConversation(userId: string, id: string, page?: number, limit?: number, recentFirst = false) {
     const conversation = await owned(userId, id);
     const p = pageArgs(page, limit);
     const where = { conversationId: id };
+    const order = recentFirst ? 'desc' : 'asc';
     const [messages, total, turns] = await Promise.all([
-      db.assistantMessage.findMany({ where, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], skip: p.skip, take: p.limit }),
+      db.assistantMessage.findMany({ where, orderBy: [{ createdAt: order }, { id: order }], skip: p.skip, take: p.limit }),
       db.assistantMessage.count({ where }),
       db.assistantTurn.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: {
         id: true, correlationId: true, status: true, intent: true, safeErrorCode: true, startedAt: true, finishedAt: true, channel: true,
@@ -365,7 +366,7 @@ export function createAssistantConversationService(db: PrismaClient) {
         updatedAt: conversation.updatedAt, lastActivityAt: conversation.lastActivityAt,
         sourceChannels: sourceChannelsOf(turns.map((turn) => turn.channel)),
       },
-      messages: { items: messages as ConversationMessageDto[], page: p.page, limit: p.limit, total, hasMore: p.skip + messages.length < total },
+      messages: { items: (recentFirst ? messages.reverse() : messages) as ConversationMessageDto[], page: p.page, limit: p.limit, total, hasMore: p.skip + messages.length < total },
       turns: turns.map((turn) => ({
         ...turn,
         deliveryStatus: resolveDeliveryStatus(turn.channel, deliveryStatusByTurnId.get(turn.id)),

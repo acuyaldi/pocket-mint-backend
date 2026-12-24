@@ -92,6 +92,10 @@ describe.skipIf(!url)('Assistant financial drafts (disposable PostgreSQL)', () =
     expect(first.body.data.transactionId).toBe(replay.body.data.transactionId);
     expect(first.body.data).not.toHaveProperty('idempotencyOutcome');
     expect(replay.body.data).not.toHaveProperty('idempotencyOutcome');
+    const messages = await resources!.prisma.assistantMessage.findMany({ where: { turnId: first.body.data.turnId } });
+    expect(messages.map(({ role, content }) => ({ role, content }))).toEqual([
+      { role: 'ASSISTANT', content: `Transaksi tersimpan · Rp12.500,5 · ${wallet.name} · Lunch` },
+    ]);
     expect(await resources!.prisma.transaction.count({ where: { userId: user.id } })).toBe(1);
     expect((await resources!.prisma.wallet.findUniqueOrThrow({ where: { id: wallet.id } })).balance.toString()).toBe('87499.5');
     const history = await request(server).get(`/conversations/${prepared.body.data.conversationId}`).set('x-test-user', user.id);
@@ -190,17 +194,8 @@ describe.skipIf(!url)('Assistant financial drafts (disposable PostgreSQL)', () =
     const confirmed = await request(server).post(`/drafts/${draftId}/confirm`).set('x-test-user', user.id).set('Idempotency-Key', 'delete-restrict-key');
     await expect(
       resources!.prisma.transaction.delete({ where: { id: confirmed.body.data.transactionId } }),
-    ).rejects.toMatchObject({
-      code: 'P2003',
-      meta: {
-        driverAdapterError: {
-          cause: {
-            kind: 'RestrictViolation',
-            constraint: { index: 'assistant_financial_drafts_transaction_id_fkey' },
-          },
-        },
-      },
-    });
+    ).rejects.toThrow('assistant_financial_drafts_transaction_id_fkey');
+    expect(await resources!.prisma.transaction.count({ where: { id: confirmed.body.data.transactionId } })).toBe(1);
   });
 
   it('rejects cross-user confirmation without revealing ownership', async () => {
@@ -390,6 +385,8 @@ describe.skipIf(!url)('Assistant financial drafts (disposable PostgreSQL)', () =
     expect(transaction.categoryId).toBe(otherCategory.id);
     expect(formatReportingDate(transaction.date, reportingConfig.timezone)).toBe('2026-09-09');
     expect(transaction.description).toBe('Combo');
+    expect(await resources!.prisma.assistantMessage.findFirst({ where: { turnId: response.body.data.turnId, role: 'ASSISTANT' } }))
+      .toMatchObject({ content: 'Transaksi tersimpan · Rp42,5 · Bank · Combo' });
     expect((await resources!.prisma.wallet.findUniqueOrThrow({ where: { id: wallet.id } })).balance.toString()).toBe('100000');
     expect((await resources!.prisma.wallet.findUniqueOrThrow({ where: { id: otherWallet.id } })).balance.toString()).toBe('49957.5');
   });

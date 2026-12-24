@@ -120,15 +120,20 @@ function createTransactionService(db) {
                 throw new transaction_errors_1.TransactionError('Saldo sumber tidak mencukupi', 400, 'INSUFFICIENT_FUNDS');
             }
         }
+        let toWalletName = null;
         if (type === 'TRANSFER' && toWalletId) {
-            const toWallet = await client.wallet.findFirst({ where: { id: toWalletId, userId }, select: { id: true, type: true } });
+            const toWallet = await client.wallet.findFirst({ where: { id: toWalletId, userId }, select: { id: true, type: true, name: true } });
             if (!toWallet) {
                 throw new transaction_errors_1.TransactionError('Wallet tujuan tidak ditemukan', 404, 'NOT_FOUND');
             }
             if (!exports.TRANSFER_SOURCE_TYPES.includes(toWallet.type)) {
                 throw new transaction_errors_1.TransactionError('Transfer ke wallet utang harus melalui pembayaran tagihan', 400, 'INVALID_TRANSFER');
             }
+            toWalletName = toWallet.name;
         }
+        const withWalletNames = (transaction) => options.includeWalletNames
+            ? { ...transaction, walletName: wallet.name, toWalletName }
+            : transaction;
         if (type === 'TRANSFER' && categoryId) {
             throw new transaction_errors_1.TransactionError('Transfer tidak menggunakan kategori', 400, 'BAD_REQUEST');
         }
@@ -245,7 +250,7 @@ function createTransactionService(db) {
                     // Deduct the full debt (grandTotal), locked on the wallet at create.
                     await tx.wallet.update({ where: { id: resolvedWalletId }, data: { balance: { decrement: grandTotal } } });
                     await tx.installment.update({ where: { id: installment.id }, data: { balanceDeducted: true } });
-                    return created;
+                    return withWalletNames(created);
                 });
             }
             // ─── Regular transaction ──────────────────────────────────────────────
@@ -284,7 +289,7 @@ function createTransactionService(db) {
                         toWalletId: destWalletId,
                     }));
                 }
-                return created;
+                return withWalletNames(created);
             });
         }
         catch (err) {

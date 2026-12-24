@@ -34,6 +34,8 @@ export interface CreateTransactionOptions {
      * only needs the id — e.g. draft confirm on a high-latency pooler.
      */
     relations?: false;
+    /** Reuse the wallet names already read for validation in row-only mode. */
+    includeWalletNames?: true;
 }
 /** Update fields; `undefined` means "omitted" (keep the persisted value). */
 export interface UpdateTransactionFields {
