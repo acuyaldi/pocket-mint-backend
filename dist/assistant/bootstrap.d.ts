@@ -42,7 +42,7 @@ export declare const assistantConversationService: {
         transaction?: import("@/generated/prisma").Prisma.TransactionClient;
     }) => Promise<void>;
     listOwnedConversations: (userId: string, page?: number, limit?: number) => Promise<import("./conversation.types").Page<import("./conversation.types").ConversationSummaryDto>>;
-    getOwnedConversation: (userId: string, id: string, page?: number, limit?: number, recentFirst?: boolean) => Promise<{
+    getOwnedConversation: (userId: string, id: string, page?: number, limit?: number, recentFirst?: boolean, search?: string) => Promise<{
         conversation: {
             id: string;
             status: import("@/generated/prisma").$Enums.AssistantConversationStatus;

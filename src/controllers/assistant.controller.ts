@@ -190,7 +190,11 @@ export function createAssistantControllers(
     try {
       const userId = getAuthenticatedUserId(req);
       if (!userId) return sendError(res, 'Unauthorized', 401);
-      sendSuccess(res, await conversations.getOwnedConversation(userId, routeId(req.params.conversationId), intQuery(req.query.page), intQuery(req.query.limit), req.query.order === 'recent'));
+      const search: unknown = req.body?.q;
+      if (req.method === 'POST' && (typeof search !== 'string' || !search.trim() || search.length > 120)) {
+        return sendError(res, 'Search must be a non-empty string of up to 120 characters.', 400, 'BAD_REQUEST');
+      }
+      sendSuccess(res, await conversations.getOwnedConversation(userId, routeId(req.params.conversationId), intQuery(req.query.page), intQuery(req.query.limit), req.method === 'POST' || req.query.order === 'recent', req.method === 'POST' && typeof search === 'string' ? search.trim() : undefined));
     } catch (error) { forwardError(error, res, next); }
   }
 
