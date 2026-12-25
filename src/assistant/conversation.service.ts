@@ -326,10 +326,15 @@ export function createAssistantConversationService(db: PrismaClient) {
     })), page: p.page, limit: p.limit, total, hasMore: p.skip + rows.length < total };
   }
 
-  async function getOwnedConversation(userId: string, id: string, page?: number, limit?: number, recentFirst = false) {
+  async function getOwnedConversation(userId: string, id: string, page?: number, limit?: number, recentFirst = false, search?: string) {
     const conversation = await owned(userId, id);
     const p = pageArgs(page, limit);
-    const where = { conversationId: id };
+    const where: Prisma.AssistantMessageWhereInput = { conversationId: id };
+    if (search) {
+      where.role = { in: ['USER', 'ASSISTANT'] };
+      // Prisma contains uses LIKE semantics. Treat %, _ and backslashes literally.
+      where.content = { contains: search.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' };
+    }
     const order = recentFirst ? 'desc' : 'asc';
     const [messages, total, turns] = await Promise.all([
       db.assistantMessage.findMany({ where, orderBy: [{ createdAt: order }, { id: order }], skip: p.skip, take: p.limit }),

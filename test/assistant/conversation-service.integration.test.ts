@@ -54,6 +54,10 @@ describe.skipIf(!url)('Assistant conversation service (disposable PostgreSQL)', 
     expect(recent.messages.hasMore).toBe(true);
     expect(older.messages.items.map(({ content }) => content)).toEqual(['first']);
     expect(older.messages.hasMore).toBe(false);
+    const found = await conversations.getOwnedConversation(owner, turn.conversationId, 1, 1, true, 'FIRST');
+    expect(found.messages.items.map(({ content }) => content)).toEqual(['first']);
+    expect(found.messages.total).toBe(1);
+    expect((await conversations.getOwnedConversation(owner, turn.conversationId, 1, 1, true, '%')).messages.total).toBe(0);
   });
 
   it('makes unknown and cross-user IDs indistinguishable and scopes listing', async () => {

@@ -11,6 +11,7 @@ assistantRouter.post('/execute', requireUser, mutationLimiter, assistantExecute)
 assistantRouter.post('/messages', requireUser, mutationLimiter, assistantMessages);
 assistantRouter.get('/conversations', requireUser, listAssistantConversations);
 assistantRouter.get('/conversations/:conversationId', requireUser, getAssistantConversation);
+assistantRouter.post('/conversations/:conversationId/search', requireUser, getAssistantConversation);
 assistantRouter.get('/conversations/:conversationId/recovery-state', requireUser, getAssistantRecoveryState);
 assistantRouter.post('/conversations/:conversationId/archive', requireUser, mutationLimiter, archiveAssistantConversation);
 assistantRouter.post('/conversations/:conversationId/restore', requireUser, mutationLimiter, restoreAssistantConversation);

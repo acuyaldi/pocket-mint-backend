@@ -68,6 +68,7 @@ A claimed key that fails synchronously — a business-level error raised before 
 - `GET /conversations?page=1&limit=20`
 - `GET /conversations/:conversationId?page=1&limit=20`
 - `GET /conversations/:conversationId?order=recent&page=1&limit=20` starts with the newest messages. Higher pages contain older messages. Items within each page remain chronological.
+- `POST /conversations/:conversationId/search?page=1` with JSON `{ "q": "keyword" }` searches saved messages in that conversation. Matching is case-insensitive and literal, and happens before pagination. The search reads only. The keyword is sent in the body to keep it out of URL access logs. The usual ownership check still applies.
 
 Pagination defaults to 20 and caps at 100. Lists contain owned summaries only. Each summary includes a `title` — the conversation's first USER message, truncated to 160 characters, used for display — distinct from `lastMessage`, the latest message of any role, used for preview text. History returns stable chronological canonical messages with plain-text `content` and `source`, allowing clients to distinguish original input, canonical fallback, safe request summary, deterministic output, and safe errors. Owner IDs, audit JSON, provider payloads, stack traces, and database internals are omitted.
 

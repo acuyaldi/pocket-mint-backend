@@ -28,7 +28,7 @@ describe('Assistant conversation HTTP boundary', () => {
     const res = await request(appFor(conversations)).get('/conversations/c1');
     expect(res.body.data.messages.items[0]).toMatchObject({ content: 'Halo', source: 'USER_PROVIDED' });
     expect(res.body.data.userId).toBeUndefined();
-    expect(conversations.getOwnedConversation).toHaveBeenCalledWith('owner-1', 'c1', undefined, undefined, false);
+    expect(conversations.getOwnedConversation).toHaveBeenCalledWith('owner-1', 'c1', undefined, undefined, false, undefined);
   });
 
   it('passes through Phase 30 channel/source attribution without leaking provider identifiers', async () => {

@@ -196,7 +196,11 @@ function createAssistantControllers(application, conversations, drafts, provider
             const userId = (0, authContext_1.getAuthenticatedUserId)(req);
             if (!userId)
                 return (0, response_1.sendError)(res, 'Unauthorized', 401);
-            (0, response_1.sendSuccess)(res, await conversations.getOwnedConversation(userId, routeId(req.params.conversationId), intQuery(req.query.page), intQuery(req.query.limit), req.query.order === 'recent'));
+            const search = req.body?.q;
+            if (req.method === 'POST' && (typeof search !== 'string' || !search.trim() || search.length > 120)) {
+                return (0, response_1.sendError)(res, 'Search must be a non-empty string of up to 120 characters.', 400, 'BAD_REQUEST');
+            }
+            (0, response_1.sendSuccess)(res, await conversations.getOwnedConversation(userId, routeId(req.params.conversationId), intQuery(req.query.page), intQuery(req.query.limit), req.method === 'POST' || req.query.order === 'recent', req.method === 'POST' && typeof search === 'string' ? search.trim() : undefined));
         }
         catch (error) {
             (0, forwardError_1.forwardError)(error, res, next);
