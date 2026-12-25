@@ -135,12 +135,14 @@ export declare function createAssistantFinancialDraftService(db: PrismaClient, t
         conversationId: string;
         readonly error?: undefined;
         turnId?: undefined;
+        renderedText?: undefined;
     } | {
         draftId: string;
         status: "COMMITTED";
         transactionId: string;
         conversationId: string;
         turnId: string;
+        renderedText: string;
         idempotencyOutcome: "new";
         readonly error?: undefined;
     }>;

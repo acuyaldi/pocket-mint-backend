@@ -259,7 +259,7 @@ export function createAssistantControllers(
       if (!drafts) return sendError(res, 'Assistant financial drafts unavailable', 503);
       const overrides = readDraftConfirmOverride(req.body);
       if (overrides === null) return sendError(res, 'Request body must be a JSON object with optional fields: amount, walletId, toWalletId, categoryId, description, date', 400, 'BAD_REQUEST');
-      const { idempotencyOutcome, ...result } = await drafts.confirm(userId, routeId(req.params.draftId), req.header('Idempotency-Key'), req.correlationId, overrides);
+      const { idempotencyOutcome, renderedText: _receipt, ...result } = await drafts.confirm(userId, routeId(req.params.draftId), req.header('Idempotency-Key'), req.correlationId, overrides);
       logEvent('info', {
         event: 'assistant.draft.confirmed',
         requestId: req.correlationId,

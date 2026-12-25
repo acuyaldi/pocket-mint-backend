@@ -203,12 +203,14 @@ export declare const assistantFinancialDraftService: {
         conversationId: string;
         readonly error?: undefined;
         turnId?: undefined;
+        renderedText?: undefined;
     } | {
         draftId: string;
         status: "COMMITTED";
         transactionId: string;
         conversationId: string;
         turnId: string;
+        renderedText: string;
         idempotencyOutcome: "new";
         readonly error?: undefined;
     }>;
@@ -259,12 +261,14 @@ export declare const assistantProviderRuntime: {
         conversationId: string;
         readonly error?: undefined;
         turnId?: undefined;
+        renderedText?: undefined;
     } | {
         draftId: string;
         status: "COMMITTED";
         transactionId: string;
         conversationId: string;
         turnId: string;
+        renderedText: string;
         idempotencyOutcome: "new";
         readonly error?: undefined;
     }>;

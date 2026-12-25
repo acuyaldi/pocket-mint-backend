@@ -208,7 +208,12 @@ async function processCallback(deps, job, correlationId) {
                 return terminal('restart_required');
             const idempotencyKey = `channel:telegram:${found.id}`;
             const result = await deps.providerRuntime.confirmDraft(userId, found.financialDraftId, idempotencyKey, correlationId);
-            return { terminalStatus: result.status.toLowerCase(), replyText: 'Transaction confirmed.', clearOriginalKeyboard: true };
+            return {
+                terminalStatus: result.status.toLowerCase(),
+                replyText: result.renderedText ?? 'Transaksi sudah tersimpan.',
+                clearOriginalKeyboard: true,
+                turnId: result.turnId,
+            };
         }
         // DRAFT_CANCEL
         if (!found.financialDraftId)

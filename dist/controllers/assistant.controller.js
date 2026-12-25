@@ -284,7 +284,7 @@ function createAssistantControllers(application, conversations, drafts, provider
             const overrides = readDraftConfirmOverride(req.body);
             if (overrides === null)
                 return (0, response_1.sendError)(res, 'Request body must be a JSON object with optional fields: amount, walletId, toWalletId, categoryId, description, date', 400, 'BAD_REQUEST');
-            const { idempotencyOutcome, ...result } = await drafts.confirm(userId, routeId(req.params.draftId), req.header('Idempotency-Key'), req.correlationId, overrides);
+            const { idempotencyOutcome, renderedText: _receipt, ...result } = await drafts.confirm(userId, routeId(req.params.draftId), req.header('Idempotency-Key'), req.correlationId, overrides);
             (0, logger_1.logEvent)('info', {
                 event: 'assistant.draft.confirmed',
                 requestId: req.correlationId,

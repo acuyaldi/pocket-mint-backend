@@ -173,8 +173,12 @@ describe('interaction.service — processCallback (security resolution)', () => 
     const result = await processCallback({ db, providerRuntime }, job({ text: token }), 'corr-1');
     expect(providerRuntime.confirmDraft).toHaveBeenCalledTimes(1);
     expect(providerRuntime.confirmDraft).toHaveBeenCalledWith('user-1', 'draft-1', expect.any(String), 'corr-1');
-    expect(result.terminalStatus).toBe('committed');
-    expect(result.clearOriginalKeyboard).toBe(true);
+    expect(result).toMatchObject({
+      terminalStatus: 'committed',
+      replyText: 'Confirmed.',
+      clearOriginalKeyboard: true,
+      turnId: 'turn-1',
+    });
   });
 
   it('a second callback press on the same token after the first already won does not call the action again (cross-job race gate)', async () => {

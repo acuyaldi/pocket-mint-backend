@@ -1,16 +1,19 @@
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createPrismaResources } from '../../src/lib/prismaFactory';
 import { assertTestDatabaseUrl } from '../../src/lib/assertTestDatabaseUrl';
 import { createChannelLinkTokenService } from '../../src/channels/linkToken.service';
 import { createChannelConnectionService } from '../../src/channels/connection.service';
 import { createAssistantConversationService } from '../../src/assistant/conversation.service';
+import { createAssistantContextService } from '../../src/assistant/context.service';
 import { createAssistantApplicationService } from '../../src/assistant/application.service';
 import { createAssistantFinancialDraftService } from '../../src/assistant/financial-draft.service';
 import { createClarificationService } from '../../src/assistant/clarification.service';
 import { createTransactionService } from '../../src/services/transaction.service';
 import { createAssistantProviderRuntime } from '../../src/assistant/provider-runtime';
+import type { AssistantModelProvider } from '../../src/assistant/provider-types';
 import { ToolRegistry } from '../../src/assistant/registry';
 import { monthlySpendingSummary, transactionCreate } from '../../src/assistant/tools';
+import { handleMonthlySpendingSummary } from '../../src/assistant/handlers/monthly-spending-summary.handler';
 import {
   EntityResolverRegistry,
   createEntityResolutionService,
@@ -22,7 +25,8 @@ import { createTelegramService } from '../../src/telegram/telegram.service';
 import { createCallbackToken } from '../../src/channels/callbackToken.service';
 import { processCallback } from '../../src/channels/interaction.service';
 import { processJob, type InboundWorkerDeps } from '../../src/channels/workers/inbound.worker';
-import { claimInboundJobs } from '../../src/channels/workers/claim';
+import { claimInboundJobs, claimOutboundDeliveries } from '../../src/channels/workers/claim';
+import { processDelivery } from '../../src/channels/workers/outbound.worker';
 import type { ChannelWorkerConfig } from '../../src/channels/workerConfig';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -55,7 +59,7 @@ describe.skipIf(!url)('Telegram interactive callbacks (disposable PostgreSQL)', 
     return { ...connection, conversationId: conversation.id };
   }
 
-  function buildServices() {
+  function buildServices(generateStructuredResponse: AssistantModelProvider['generateStructuredResponse'] = async () => { throw new Error('not used'); }) {
     const conversations = createAssistantConversationService(db());
     const drafts = createAssistantFinancialDraftService(db(), createTransactionService(db()));
     const clarification = createClarificationService(db());
@@ -71,13 +75,14 @@ describe.skipIf(!url)('Telegram interactive callbacks (disposable PostgreSQL)', 
     const entityResolution = createEntityResolutionService(entityResolverRegistry);
 
     const application = createAssistantApplicationService({
-      conversations, toolRegistry: registry, handlerRegistry: new Map(), financialDrafts: drafts, entityResolution, clarification,
+      conversations, contexts: createAssistantContextService(db()), toolRegistry: registry,
+      handlerRegistry: new Map([[monthlySpendingSummary.id, handleMonthlySpendingSummary as never]]),
+      financialDrafts: drafts, entityResolution, clarification,
     });
 
-    // sendMessage() is never exercised in these tests — only the passthroughs — so provider/audit are inert stubs.
     const providerRuntime = createAssistantProviderRuntime({
       application, conversations, financialDrafts: drafts,
-      provider: { kind: 'test', model: 'test', generateStructuredResponse: async () => { throw new Error('not used'); } } as never,
+      provider: { kind: 'gemini', model: 'test', generateStructuredResponse },
       audit: { begin: async () => 'audit-1', finalize: async () => undefined },
       toolRegistry: registry, timeoutMs: 5000,
     });
@@ -88,7 +93,7 @@ describe.skipIf(!url)('Telegram interactive callbacks (disposable PostgreSQL)', 
   /** Creates a real turn+execution row so the draft's FK columns (originatingTurnId, originatingExecutionId) are satisfiable, then prepares the draft. */
   async function prepareDraft(
     services: ReturnType<typeof buildServices>,
-    input: { userId: string; conversationId: string; walletId: string; categoryId: string; amount: string },
+    input: { userId: string; conversationId: string; walletId: string; categoryId: string; amount: string; description?: string },
   ) {
     const turn = await services.conversations.beginTurn({
       userId: input.userId, conversationId: input.conversationId, correlationId: 'corr-fixture',
@@ -100,6 +105,7 @@ describe.skipIf(!url)('Telegram interactive callbacks (disposable PostgreSQL)', 
     });
     return services.drafts.prepare({
       type: 'EXPENSE', amount: input.amount, walletId: input.walletId, categoryId: input.categoryId, date: '2026-07-24',
+      description: input.description,
       userId: input.userId, conversationId: input.conversationId, turnId: turn.turnId, executionId,
     });
   }
@@ -136,20 +142,31 @@ describe.skipIf(!url)('Telegram interactive callbacks (disposable PostgreSQL)', 
     return jobs;
   }
 
-  it('draft confirm: full pipeline — webhook accepts the callback, worker resolves it, exactly one transaction is created', async () => {
+  it('sends the saved receipt to Telegram and includes the transaction in a follow-up in the same conversation', async () => {
     const { user, wallet, category } = await fixture('draft-confirm');
-    const connection = await linkedConnection(user.id, `tg-${user.id}`);
-    const services = buildServices();
-    const { drafts, providerRuntime } = services;
+    const senderId = `tg-${user.id}`;
+    const chatId = `chat-${senderId}`;
+    const connection = await linkedConnection(user.id, senderId);
+    const output = {
+      kind: 'intent', intent: monthlySpendingSummary.id, arguments: { month: '2026-07' },
+      clarification: null, userMessage: 'Ringkasan Juli',
+    };
+    const model = vi.fn(async () => ({
+      output, outputBytes: Buffer.byteLength(JSON.stringify(output), 'utf8'), finishClassification: 'STOP' as const,
+      usage: { inputTokens: 20, outputTokens: 8, totalTokens: 28 },
+    }));
+    const services = buildServices(model);
+    const { providerRuntime } = services;
 
     const draft = await prepareDraft(services, {
       userId: user.id, conversationId: connection.conversationId!, walletId: wallet.id, categoryId: category.id, amount: '25000',
+      description: 'Kopi Telegram',
     });
     const { token } = await createCallbackToken(db(), {
       connectionId: connection.id, conversationId: connection.conversationId!, interactionType: 'DRAFT_CONFIRM', financialDraftId: draft.draftId,
     });
 
-    const job = await ingestCallback(`tg-${user.id}`, `chat-tg-${user.id}`, token);
+    const job = await ingestCallback(senderId, chatId, token);
     expect(job.status).toBe('PENDING');
 
     await runInboundWorker(providerRuntime);
@@ -157,14 +174,51 @@ describe.skipIf(!url)('Telegram interactive callbacks (disposable PostgreSQL)', 
     const committedDraft = await db().assistantFinancialDraft.findUniqueOrThrow({ where: { id: draft.draftId } });
     expect(committedDraft.status).toBe('COMMITTED');
     expect(await db().transaction.count({ where: { userId: user.id } })).toBe(1);
+    expect(model).not.toHaveBeenCalled();
 
     const deliveries = await db().channelOutboundDelivery.findMany({ where: { inboundJobId: job.id } });
     expect(deliveries).toHaveLength(2); // result text + keyboard cleanup
     expect(deliveries.find((d) => d.kind === 'EDIT_REPLY_MARKUP')).toMatchObject({ targetMessageId: '900' });
+    const receiptText = 'Transaksi tersimpan · Rp25.000 · Cash · Kopi Telegram';
+    const receipt = await db().assistantMessage.findFirstOrThrow({
+      where: { conversationId: connection.conversationId!, role: 'ASSISTANT', content: receiptText },
+      include: { turn: true },
+    });
+    expect(receipt.turn).toMatchObject({ channel: 'TELEGRAM' });
 
     const consumedToken = await db().channelCallbackToken.findFirstOrThrow({ where: { financialDraftId: draft.draftId } });
     expect(consumedToken.status).toBe('CONSUMED');
     expect(consumedToken.actionSecret).toBeNull();
+
+    const client = {
+      ...fakeTelegramClient(),
+      sendMessage: vi.fn(async () => ({ ok: true as const })),
+      editMessageReplyMarkup: vi.fn(async () => ({ ok: true as const })),
+    };
+    const owner = 'receipt-sender';
+    const config = workerConfig();
+    const claimed = await claimOutboundDeliveries(db(), { batchSize: config.batchSize, leaseMs: config.leaseMs, owner });
+    for (const delivery of claimed) await processDelivery({ db: db(), owner, config, client }, delivery);
+    expect(client.sendMessage).toHaveBeenCalledWith(chatId, receiptText);
+    expect(client.editMessageReplyMarkup).toHaveBeenCalledWith(chatId, '900');
+
+    const connections = createChannelConnectionService(db());
+    const service = createTelegramService({ db: db(), connections, client });
+    await service.handleUpdate({
+      update_id: uniqueUpdateId(),
+      message: { message_id: 901, from: { id: senderId }, chat: { id: chatId, type: 'private' }, text: 'Berapa pengeluaran saya bulan Juli 2026?' },
+    }, 'corr-follow-up');
+    const followUp = await db().channelInboundJob.findFirstOrThrow({
+      where: { provider: 'TELEGRAM', externalSenderId: senderId, kind: 'MESSAGE' },
+    });
+    await runInboundWorker(providerRuntime);
+    const followUpResult = await db().channelInboundJob.findUniqueOrThrow({ where: { id: followUp.id } });
+    expect(followUpResult.status).toBe('SUCCEEDED');
+    expect(followUpResult.assistantTurnId).toBeTruthy();
+    const followUpTurn = await db().assistantTurn.findUniqueOrThrow({ where: { id: followUpResult.assistantTurnId! } });
+    expect(followUpTurn.conversationId).toBe(connection.conversationId);
+    const summary = await db().channelOutboundDelivery.findFirstOrThrow({ where: { inboundJobId: followUp.id } });
+    expect(summary.renderedText).toContain('Rp25.000');
   });
 
   it('duplicate callback delivery (retried webhook update_id) never repeats the financial mutation', async () => {

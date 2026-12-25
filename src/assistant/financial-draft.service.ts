@@ -320,12 +320,13 @@ export function createAssistantFinancialDraftService(
         else await tx.assistantIdempotencyRecord.create({ data: { userId, draftId, operation: CONFIRM_INTENT, key, transactionId: created.id } });
 
         const receiptWallet = created.toWalletName ? `${created.walletName} ke ${created.toWalletName}` : created.walletName;
+        const renderedText = renderCommittedTransaction(created.amount.toNumber(), receiptWallet, created.description);
         await tx.assistantMessage.create({ data: {
           conversationId: draft.conversationId,
           turnId: turn.id,
           role: 'ASSISTANT',
           source: 'CANONICAL_FALLBACK',
-          content: renderCommittedTransaction(created.amount.toNumber(), receiptWallet, created.description),
+          content: renderedText,
         } });
         await tx.assistantToolExecution.create({ data: { conversationId: draft.conversationId, turnId: turn.id, toolId: CONFIRM_INTENT, capability: 'transaction.create', riskLevel: 'HIGH', policyDecision: 'EXPLICITLY_CONFIRMED', status: 'SUCCEEDED', correlationId, startedAt: executionStartedAt, completedAt: now, idempotencyKey: key, redactedInput: { draftId: draft.id }, outputSummary: { draftId: draft.id, transactionId: created.id, status: 'COMMITTED' } } });
         // Phase 37.4 — a concurrent deleteOwnedConversation can cascade-delete
@@ -339,7 +340,7 @@ export function createAssistantFinancialDraftService(
           () => tx.assistantConversation.update({ where: { id: draft.conversationId }, data: { lastActivityAt: now } }),
           { P2025: () => logEvent('warn', { event: 'assistant.conversation_race_skip', stage: 'financialDraft.confirm.commit', conversationId: draft.conversationId, draftId: draft.id }) },
         );
-        return { draftId: draft.id, status: 'COMMITTED' as const, transactionId: created.id, conversationId: draft.conversationId, turnId: turn.id, idempotencyOutcome: 'new' as const };
+        return { draftId: draft.id, status: 'COMMITTED' as const, transactionId: created.id, conversationId: draft.conversationId, turnId: turn.id, renderedText, idempotencyOutcome: 'new' as const };
       }, CONFIRM_TRANSACTION_OPTIONS);
       if ('error' in result) {
         // Only reachable after the lazy EXPIRED transition committed above.
