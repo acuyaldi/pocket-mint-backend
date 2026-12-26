@@ -39,7 +39,9 @@ export function createTelegramService(deps: TelegramServiceDeps) {
     const isNew = await createInboundJob(deps.db, connection?.id ?? null, envelope);
 
     if (envelope.kind === 'CALLBACK' && envelope.callbackQueryId) {
-      const acknowledged = await deps.client.answerCallbackQuery(envelope.callbackQueryId).catch(() => ({ ok: false as const, category: 'provider_unavailable' as const }));
+      const notice = isNew ? 'Tunggu sebentar, permintaan kamu sedang diproses…' : undefined;
+      const acknowledged = await deps.client.answerCallbackQuery(envelope.callbackQueryId, notice)
+        .catch(() => ({ ok: false as const, category: 'provider_unavailable' as const }));
       logEvent(acknowledged.ok ? 'info' : 'warn', {
         event: 'channel.telegram.callback_acknowledged',
         requestId: correlationId,
