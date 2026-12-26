@@ -14,19 +14,20 @@ const API_BASE = 'https://api.telegram.org';
 function createTelegramClient(deps) {
     const doFetch = deps.fetchImpl ?? fetch;
     const base = `${API_BASE}/bot${deps.botToken}`;
-    async function call(method, body, retried = false) {
+    async function call(method, body, retried = false, signal) {
         let response;
         try {
             response = await doFetch(`${base}/${method}`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify(body),
+                ...(signal ? { signal } : {}),
             });
         }
         catch {
             return { ok: false, category: 'provider_unavailable' };
         }
-        if (response.status === 429 && !retried) {
+        if (response.status === 429 && !retried && !signal) {
             let retryAfterSeconds = 1;
             try {
                 const payload = (await response.json());
@@ -42,8 +43,15 @@ function createTelegramClient(deps) {
             return { ok: false, category: 'provider_rate_limit' };
         if (response.status >= 500)
             return { ok: false, category: 'provider_unavailable' };
-        if (!response.ok)
+        if (!response.ok) {
+            if (response.status === 400 && (method === 'editMessageText' || method === 'editMessageReplyMarkup')) {
+                const payload = await response.json().catch(() => null);
+                if (typeof payload?.description === 'string' && payload.description.includes('message is not modified')) {
+                    return { ok: true, result: undefined };
+                }
+            }
             return { ok: false, category: 'provider_invalid_response' };
+        }
         try {
             const payload = (await response.json());
             return { ok: true, result: payload.result };
@@ -53,22 +61,30 @@ function createTelegramClient(deps) {
         }
     }
     /** Bounded plain-text send, optionally with an inline keyboard. Telegram enforces a 4096-char message cap. */
-    async function sendMessage(chatId, text, replyMarkup) {
+    async function sendMessage(chatId, text, replyMarkup, signal) {
         const outcome = await call('sendMessage', {
             chat_id: chatId,
             text,
             ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-        });
+        }, false, signal);
         if (!outcome.ok)
             return outcome;
         const messageId = outcome.result?.message_id;
         return { ok: true, ...(messageId !== undefined ? { messageId: String(messageId) } : {}) };
     }
     /** Replaces (or clears, when `replyMarkup` is omitted) the inline keyboard on an already-sent message. */
-    async function editMessageReplyMarkup(chatId, messageId, replyMarkup) {
+    async function editMessageReplyMarkup(chatId, messageId, replyMarkup, signal) {
         return call('editMessageReplyMarkup', {
             chat_id: chatId,
             message_id: Number(messageId),
+            ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+        }, false, signal);
+    }
+    async function editMessageText(chatId, messageId, text, replyMarkup) {
+        return call('editMessageText', {
+            chat_id: chatId,
+            message_id: Number(messageId),
+            text,
             ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
         });
     }
@@ -89,6 +105,6 @@ function createTelegramClient(deps) {
     async function deleteWebhook() {
         return call('deleteWebhook', {});
     }
-    return { sendMessage, editMessageReplyMarkup, answerCallbackQuery, setWebhook, deleteWebhook };
+    return { sendMessage, editMessageText, editMessageReplyMarkup, answerCallbackQuery, setWebhook, deleteWebhook };
 }
 //# sourceMappingURL=client.js.map

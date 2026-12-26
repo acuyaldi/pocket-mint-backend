@@ -25,4 +25,4 @@ export declare function renderApplicationResult(db: PrismaClient, connectionId: 
  * independent button presses on the same token (mirrors the Persistent
  * Clarification Engine's own PENDING->CONSUMED claim).
  */
-export declare function processCallback(deps: ChannelInteractionDeps, job: ClaimedInboundJob, correlationId: string, token?: Awaited<ReturnType<typeof findCallbackTokenByRaw>>): Promise<CallbackActionResult>;
+export declare function processCallback(deps: ChannelInteractionDeps, job: ClaimedInboundJob, correlationId: string, token?: Awaited<ReturnType<typeof findCallbackTokenByRaw>>, onAccepted?: () => void): Promise<CallbackActionResult>;

@@ -129,12 +129,12 @@ describe('createTelegramService (webhook path — persist and acknowledge only)'
     }
   });
 
-  it('persists a callback query before showing the processing notice', async () => {
+  it("persists a callback query before clearing Telegram's callback spinner", async () => {
     const deps = buildDeps();
     await createTelegramService(deps).handleUpdate(callbackUpdate(20, 'cbk_opaquehandle'), CORRELATION_ID);
     const [data] = (deps.db as ReturnType<typeof fakeDb>).created as Array<Record<string, unknown>>;
     expect(data).toMatchObject({ kind: 'CALLBACK', text: 'cbk_opaquehandle', callbackQueryId: 'cbq-20', callbackMessageId: '920' });
-    expect(deps.client.answerCallbackQuery).toHaveBeenCalledWith('cbq-20', 'Tunggu sebentar, permintaan kamu sedang diproses…');
+    expect(deps.client.answerCallbackQuery).toHaveBeenCalledWith('cbq-20');
     expect(vi.mocked(deps.db.channelInboundJob.create).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(deps.client.answerCallbackQuery).mock.invocationCallOrder[0]);
   });
@@ -145,7 +145,7 @@ describe('createTelegramService (webhook path — persist and acknowledge only)'
     await service.handleUpdate(callbackUpdate(21, 'cbk_a'), CORRELATION_ID);
     await service.handleUpdate(callbackUpdate(21, 'cbk_a'), CORRELATION_ID);
     expect(deps.client.answerCallbackQuery).toHaveBeenCalledTimes(2);
-    expect(deps.client.answerCallbackQuery).toHaveBeenNthCalledWith(2, 'cbq-21', undefined);
+    expect(deps.client.answerCallbackQuery).toHaveBeenNthCalledWith(2, 'cbq-21');
     expect((deps.db as ReturnType<typeof fakeDb>).created).toHaveLength(1);
   });
 

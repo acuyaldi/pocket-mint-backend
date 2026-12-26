@@ -115,7 +115,7 @@ describe.skipIf(!url)('Telegram interactive callbacks (disposable PostgreSQL)', 
   }
 
   function fakeTelegramClient() {
-    return { answerCallbackQuery: async () => ({ ok: true as const }), sendMessage: async () => ({ ok: true as const }), editMessageReplyMarkup: async () => ({ ok: true as const }), setWebhook: async () => ({ ok: true as const }), deleteWebhook: async () => ({ ok: true as const }) };
+    return { answerCallbackQuery: async () => ({ ok: true as const }), sendMessage: async () => ({ ok: true as const }), editMessageText: async () => ({ ok: true as const }), editMessageReplyMarkup: async () => ({ ok: true as const }), setWebhook: async () => ({ ok: true as const }), deleteWebhook: async () => ({ ok: true as const }) };
   }
 
   let updateIdCounter = 0;
@@ -133,10 +133,10 @@ describe.skipIf(!url)('Telegram interactive callbacks (disposable PostgreSQL)', 
     return db().channelInboundJob.findFirstOrThrow({ where: { provider: 'TELEGRAM', externalSenderId: externalUserId, kind: 'CALLBACK' }, orderBy: { createdAt: 'desc' } });
   }
 
-  async function runInboundWorker(providerRuntime: ReturnType<typeof buildServices>['providerRuntime'], owner = 'worker-1') {
+  async function runInboundWorker(providerRuntime: ReturnType<typeof buildServices>['providerRuntime'], owner = 'worker-1', telegramClient?: InboundWorkerDeps['telegramClient']) {
     const connections = createChannelConnectionService(db());
     const linkTokens = createChannelLinkTokenService(db());
-    const deps: InboundWorkerDeps = { db: db(), connections, linkTokens, assistantProviderRuntime: providerRuntime as never, config: workerConfig(), owner };
+    const deps: InboundWorkerDeps = { db: db(), connections, linkTokens, assistantProviderRuntime: providerRuntime as never, telegramClient, config: workerConfig(), owner };
     const jobs = await claimInboundJobs(db(), { batchSize: 10, leaseMs: workerConfig().leaseMs, owner });
     for (const job of jobs) await processJob(deps, job, `corr-${job.id}`);
     return jobs;
@@ -169,7 +169,17 @@ describe.skipIf(!url)('Telegram interactive callbacks (disposable PostgreSQL)', 
     const job = await ingestCallback(senderId, chatId, token);
     expect(job.status).toBe('PENDING');
 
-    await runInboundWorker(providerRuntime);
+    const client = {
+      ...fakeTelegramClient(),
+      sendMessage: vi.fn(async () => ({ ok: true as const, messageId: '902' })),
+      editMessageReplyMarkup: vi.fn(async () => ({ ok: true as const })),
+      editMessageText: vi.fn(async () => ({ ok: true as const })),
+    };
+    await runInboundWorker(providerRuntime, 'receipt-inbound', client);
+    expect(client.sendMessage).toHaveBeenCalledExactlyOnceWith(
+      chatId, 'Tunggu sebentar, permintaan kamu sedang diproses…', undefined, expect.any(AbortSignal),
+    );
+    expect(client.editMessageReplyMarkup).toHaveBeenCalledExactlyOnceWith(chatId, '900', undefined, expect.any(AbortSignal));
 
     const committedDraft = await db().assistantFinancialDraft.findUniqueOrThrow({ where: { id: draft.draftId } });
     expect(committedDraft.status).toBe('COMMITTED');
@@ -177,8 +187,8 @@ describe.skipIf(!url)('Telegram interactive callbacks (disposable PostgreSQL)', 
     expect(model).not.toHaveBeenCalled();
 
     const deliveries = await db().channelOutboundDelivery.findMany({ where: { inboundJobId: job.id } });
-    expect(deliveries).toHaveLength(2); // result text + keyboard cleanup
-    expect(deliveries.find((d) => d.kind === 'EDIT_REPLY_MARKUP')).toMatchObject({ targetMessageId: '900' });
+    expect(deliveries).toHaveLength(1);
+    expect(deliveries[0]).toMatchObject({ kind: 'SEND_MESSAGE', targetMessageId: '902' });
     const receiptText = 'Transaksi tersimpan · Rp25.000 · Cash · Kopi Telegram';
     const receipt = await db().assistantMessage.findFirstOrThrow({
       where: { conversationId: connection.conversationId!, role: 'ASSISTANT', content: receiptText },
@@ -190,19 +200,14 @@ describe.skipIf(!url)('Telegram interactive callbacks (disposable PostgreSQL)', 
     expect(consumedToken.status).toBe('CONSUMED');
     expect(consumedToken.actionSecret).toBeNull();
 
-    const client = {
-      ...fakeTelegramClient(),
-      sendMessage: vi.fn(async () => ({ ok: true as const })),
-      editMessageReplyMarkup: vi.fn(async () => ({ ok: true as const })),
-    };
     const owner = 'receipt-sender';
     const config = workerConfig();
     // This test only sends the receipt and keyboard cleanup enqueued by its own callback.
     for (const delivery of deliveries) {
       await processDelivery({ db: db(), owner, config, client }, { ...delivery, attempt: delivery.attempt + 1 });
     }
-    expect(client.sendMessage).toHaveBeenCalledWith(chatId, receiptText);
-    expect(client.editMessageReplyMarkup).toHaveBeenCalledWith(chatId, '900');
+    expect(client.editMessageText).toHaveBeenCalledExactlyOnceWith(chatId, '902', receiptText, undefined);
+    expect(client.sendMessage).toHaveBeenCalledTimes(1);
 
     const connections = createChannelConnectionService(db());
     const service = createTelegramService({ db: db(), connections, client });

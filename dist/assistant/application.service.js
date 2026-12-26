@@ -595,8 +595,8 @@ function createAssistantApplicationService(deps) {
             locale,
             content: 'Pilih opsi klarifikasi.',
             source: 'USER_PROVIDED',
+            status: 'RUNNING',
         });
-        await deps.conversations.markTurnRunning(turn.turnId);
         const executionId = await deps.conversations.beginToolExecution({
             ...turn, correlationId, toolId: 'clarification.select',
             capability: 'transaction.create', riskLevel: 'HIGH',

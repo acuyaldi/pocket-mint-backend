@@ -17,20 +17,22 @@ exports.channelLinkTokenService = (0, linkToken_service_1.createChannelLinkToken
 exports.channelConnectionService = (0, connection_service_1.createChannelConnectionService)(prisma_1.default);
 /** One process-unique lease-owner id, stable for the process lifetime (used as `leaseOwner`, not an authorization credential). */
 const workerOwnerId = (0, crypto_1.randomUUID)();
-exports.channelInboundWorker = config_1.telegramConfig.enabled
+const telegramClient = config_1.telegramConfig.enabled ? (0, client_1.createTelegramClient)({ botToken: config_1.telegramConfig.botToken }) : undefined;
+exports.channelInboundWorker = telegramClient
     ? (0, inbound_worker_1.createInboundWorker)({
         db: prisma_1.default,
         connections: exports.channelConnectionService,
         linkTokens: exports.channelLinkTokenService,
         assistantProviderRuntime: bootstrap_1.assistantProviderRuntime,
+        telegramClient,
         config: config_1.channelWorkerConfig,
         owner: workerOwnerId,
     })
     : undefined;
-exports.channelOutboundWorker = config_1.telegramConfig.enabled
+exports.channelOutboundWorker = telegramClient
     ? (0, outbound_worker_1.createOutboundWorker)({
         db: prisma_1.default,
-        client: (0, client_1.createTelegramClient)({ botToken: config_1.telegramConfig.botToken }),
+        client: telegramClient,
         config: config_1.channelWorkerConfig,
         owner: workerOwnerId,
     })

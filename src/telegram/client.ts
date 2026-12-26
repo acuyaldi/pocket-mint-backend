@@ -38,6 +38,7 @@ export function createTelegramClient(deps: TelegramClientDeps) {
     method: string,
     body: Record<string, unknown>,
     retried = false,
+    signal?: AbortSignal,
   ): Promise<{ ok: true; result: unknown } | { ok: false; category: Extract<ErrorCategory, 'provider_rate_limit' | 'provider_unavailable' | 'provider_invalid_response'> }> {
     let response: Response;
     try {
@@ -45,12 +46,13 @@ export function createTelegramClient(deps: TelegramClientDeps) {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
+        ...(signal ? { signal } : {}),
       });
     } catch {
       return { ok: false, category: 'provider_unavailable' };
     }
 
-    if (response.status === 429 && !retried) {
+    if (response.status === 429 && !retried && !signal) {
       let retryAfterSeconds = 1;
       try {
         const payload = (await response.json()) as { parameters?: { retry_after?: number } };
@@ -63,7 +65,15 @@ export function createTelegramClient(deps: TelegramClientDeps) {
     }
     if (response.status === 429) return { ok: false, category: 'provider_rate_limit' };
     if (response.status >= 500) return { ok: false, category: 'provider_unavailable' };
-    if (!response.ok) return { ok: false, category: 'provider_invalid_response' };
+    if (!response.ok) {
+      if (response.status === 400 && (method === 'editMessageText' || method === 'editMessageReplyMarkup')) {
+        const payload = await response.json().catch(() => null) as { description?: unknown } | null;
+        if (typeof payload?.description === 'string' && payload.description.includes('message is not modified')) {
+          return { ok: true, result: undefined };
+        }
+      }
+      return { ok: false, category: 'provider_invalid_response' };
+    }
 
     try {
       const payload = (await response.json()) as { result?: unknown };
@@ -74,22 +84,31 @@ export function createTelegramClient(deps: TelegramClientDeps) {
   }
 
   /** Bounded plain-text send, optionally with an inline keyboard. Telegram enforces a 4096-char message cap. */
-  async function sendMessage(chatId: string, text: string, replyMarkup?: TelegramInlineKeyboard): Promise<TelegramSendOutcome> {
+  async function sendMessage(chatId: string, text: string, replyMarkup?: TelegramInlineKeyboard, signal?: AbortSignal): Promise<TelegramSendOutcome> {
     const outcome = await call('sendMessage', {
       chat_id: chatId,
       text,
       ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
-    });
+    }, false, signal);
     if (!outcome.ok) return outcome;
     const messageId = (outcome.result as { message_id?: number } | undefined)?.message_id;
     return { ok: true, ...(messageId !== undefined ? { messageId: String(messageId) } : {}) };
   }
 
   /** Replaces (or clears, when `replyMarkup` is omitted) the inline keyboard on an already-sent message. */
-  async function editMessageReplyMarkup(chatId: string, messageId: string, replyMarkup?: TelegramInlineKeyboard): Promise<TelegramCallOutcome> {
+  async function editMessageReplyMarkup(chatId: string, messageId: string, replyMarkup?: TelegramInlineKeyboard, signal?: AbortSignal): Promise<TelegramCallOutcome> {
     return call('editMessageReplyMarkup', {
       chat_id: chatId,
       message_id: Number(messageId),
+      ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+    }, false, signal);
+  }
+
+  async function editMessageText(chatId: string, messageId: string, text: string, replyMarkup?: TelegramInlineKeyboard): Promise<TelegramCallOutcome> {
+    return call('editMessageText', {
+      chat_id: chatId,
+      message_id: Number(messageId),
+      text,
       ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
     });
   }
@@ -114,7 +133,7 @@ export function createTelegramClient(deps: TelegramClientDeps) {
     return call('deleteWebhook', {});
   }
 
-  return { sendMessage, editMessageReplyMarkup, answerCallbackQuery, setWebhook, deleteWebhook };
+  return { sendMessage, editMessageText, editMessageReplyMarkup, answerCallbackQuery, setWebhook, deleteWebhook };
 }
 
 export type TelegramClient = ReturnType<typeof createTelegramClient>;

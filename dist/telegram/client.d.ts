@@ -24,8 +24,9 @@ interface TelegramClientDeps {
     readonly fetchImpl?: typeof fetch;
 }
 export declare function createTelegramClient(deps: TelegramClientDeps): {
-    sendMessage: (chatId: string, text: string, replyMarkup?: TelegramInlineKeyboard) => Promise<TelegramSendOutcome>;
-    editMessageReplyMarkup: (chatId: string, messageId: string, replyMarkup?: TelegramInlineKeyboard) => Promise<TelegramCallOutcome>;
+    sendMessage: (chatId: string, text: string, replyMarkup?: TelegramInlineKeyboard, signal?: AbortSignal) => Promise<TelegramSendOutcome>;
+    editMessageText: (chatId: string, messageId: string, text: string, replyMarkup?: TelegramInlineKeyboard) => Promise<TelegramCallOutcome>;
+    editMessageReplyMarkup: (chatId: string, messageId: string, replyMarkup?: TelegramInlineKeyboard, signal?: AbortSignal) => Promise<TelegramCallOutcome>;
     answerCallbackQuery: (callbackQueryId: string, text?: string) => Promise<TelegramCallOutcome>;
     setWebhook: (url: string, secretToken: string) => Promise<TelegramCallOutcome>;
     deleteWebhook: () => Promise<TelegramCallOutcome>;

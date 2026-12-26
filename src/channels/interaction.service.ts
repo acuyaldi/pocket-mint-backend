@@ -210,6 +210,7 @@ export async function processCallback(
   job: ClaimedInboundJob,
   correlationId: string,
   token?: Awaited<ReturnType<typeof findCallbackTokenByRaw>>,
+  onAccepted?: () => void,
 ): Promise<CallbackActionResult> {
   const found = token === undefined ? await findCallbackTokenByRaw(deps.db, job.text) : token;
   if (!found) {
@@ -261,6 +262,7 @@ export async function processCallback(
   try {
     if (interactionType === 'CLARIFICATION_SELECT') {
       if (!found.actionSecret || !found.clarificationRequestId) return terminal('restart_required');
+      onAccepted?.();
       const result = await deps.providerRuntime.selectClarification(userId, correlationId, found.actionSecret, found.conversationId, found.clarificationRequestId);
       return await renderApplicationResult(deps.db, found.connectionId, found.conversationId, result);
     }
@@ -271,6 +273,7 @@ export async function processCallback(
     }
     if (interactionType === 'DRAFT_CONFIRM') {
       if (!found.financialDraftId) return terminal('restart_required');
+      onAccepted?.();
       const idempotencyKey = `channel:telegram:${found.id}`;
       const result = await deps.providerRuntime.confirmDraft(userId, found.financialDraftId, idempotencyKey, correlationId);
       return {

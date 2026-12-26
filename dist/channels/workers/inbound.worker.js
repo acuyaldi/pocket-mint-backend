@@ -47,7 +47,7 @@ async function markFailed(db, job, category, maxAttempts, backoff) {
     return decision.outcome;
 }
 /** Creates the single outbound delivery for a job, idempotent against a reclaim after the row already exists. */
-async function ensureOutboundDelivery(db, job, text, replyMarkup) {
+async function ensureOutboundDelivery(db, job, text, replyMarkup, targetMessageId) {
     try {
         await db.channelOutboundDelivery.create({
             data: {
@@ -56,6 +56,7 @@ async function ensureOutboundDelivery(db, job, text, replyMarkup) {
                 kind: 'SEND_MESSAGE',
                 destinationChatId: job.externalChatId,
                 renderedText: (0, replyRenderer_1.truncateOutbound)(text),
+                targetMessageId,
                 ...(replyMarkup ? { replyMarkup: replyMarkup } : {}),
             },
         });
@@ -87,6 +88,24 @@ async function ensureKeyboardCleanupDelivery(db, job) {
             throw error;
     }
 }
+async function showCallbackProgress(client, job, correlationId) {
+    const signal = AbortSignal.timeout(2500);
+    const clear = job.callbackMessageId
+        ? client.editMessageReplyMarkup(job.externalChatId, job.callbackMessageId, undefined, signal)
+        : undefined;
+    const [cleared, notice] = await Promise.allSettled([
+        clear,
+        client.sendMessage(job.externalChatId, 'Tunggu sebentar, permintaan kamu sedang diproses…', undefined, signal),
+    ]);
+    const messageId = notice.status === 'fulfilled' && notice.value.ok ? notice.value.messageId : undefined;
+    (0, logger_1.logEvent)(messageId ? 'info' : 'warn', {
+        event: 'channel.telegram.callback_progress',
+        requestId: correlationId,
+        provider: 'telegram',
+        outcome: messageId ? 'sent' : 'failed',
+    });
+    return { messageId, cleared: cleared.status === 'fulfilled' && cleared.value?.ok === true };
+}
 /**
  * Callback jobs never reach the Assistant NL path (parseTelegramCommand /
  * assistantProviderRuntime.sendMessage) — they route straight to the
@@ -117,6 +136,7 @@ async function processCallbackJob(deps, job, correlationId) {
         let replyText;
         let keyboard;
         let clearOriginalKeyboard = false;
+        let progress;
         if (guard.status === 'replay') {
             // A prior attempt already executed the callback action and recorded the
             // terminal result — reuse it verbatim, never repeat the action for this job.
@@ -125,7 +145,10 @@ async function processCallbackJob(deps, job, correlationId) {
         }
         else {
             const elapsed = (0, logger_1.startTimer)();
-            const result = await (0, interaction_service_1.processCallback)({ db: deps.db, providerRuntime: deps.assistantProviderRuntime }, job, correlationId, found);
+            const result = await (0, interaction_service_1.processCallback)({ db: deps.db, providerRuntime: deps.assistantProviderRuntime }, job, correlationId, found, () => {
+                if (deps.telegramClient)
+                    progress = showCallbackProgress(deps.telegramClient, job, correlationId);
+            });
             terminalStatus = result.terminalStatus;
             replyText = result.replyText;
             clearOriginalKeyboard = result.clearOriginalKeyboard;
@@ -143,8 +166,9 @@ async function processCallbackJob(deps, job, correlationId) {
                 terminalStatus,
             });
         }
-        await ensureOutboundDelivery(deps.db, job, replyText, keyboard);
-        if (clearOriginalKeyboard) {
+        const notice = await progress;
+        await ensureOutboundDelivery(deps.db, job, replyText, keyboard, notice?.messageId);
+        if (clearOriginalKeyboard && !notice?.cleared) {
             await ensureKeyboardCleanupDelivery(deps.db, job);
             (0, logger_1.logEvent)('info', { event: 'channel.telegram.keyboard_cleanup_scheduled', requestId: correlationId, provider: 'telegram' });
         }

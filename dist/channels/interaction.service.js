@@ -152,7 +152,7 @@ async function renderApplicationResult(db, connectionId, conversationId, result)
  * independent button presses on the same token (mirrors the Persistent
  * Clarification Engine's own PENDING->CONSUMED claim).
  */
-async function processCallback(deps, job, correlationId, token) {
+async function processCallback(deps, job, correlationId, token, onAccepted) {
     const found = token === undefined ? await (0, callbackToken_service_1.findCallbackTokenByRaw)(deps.db, job.text) : token;
     if (!found) {
         (0, logger_1.logEvent)('info', { event: 'channel.callback.terminal', requestId: correlationId, provider: 'telegram', terminalStatus: 'not_found' });
@@ -196,6 +196,7 @@ async function processCallback(deps, job, correlationId, token) {
         if (interactionType === 'CLARIFICATION_SELECT') {
             if (!found.actionSecret || !found.clarificationRequestId)
                 return terminal('restart_required');
+            onAccepted?.();
             const result = await deps.providerRuntime.selectClarification(userId, correlationId, found.actionSecret, found.conversationId, found.clarificationRequestId);
             return await renderApplicationResult(deps.db, found.connectionId, found.conversationId, result);
         }
@@ -208,6 +209,7 @@ async function processCallback(deps, job, correlationId, token) {
         if (interactionType === 'DRAFT_CONFIRM') {
             if (!found.financialDraftId)
                 return terminal('restart_required');
+            onAccepted?.();
             const idempotencyKey = `channel:telegram:${found.id}`;
             const result = await deps.providerRuntime.confirmDraft(userId, found.financialDraftId, idempotencyKey, correlationId);
             return {

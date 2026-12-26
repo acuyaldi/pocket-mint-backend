@@ -22,12 +22,14 @@ import { processCallback, renderApplicationResult } from '../interaction.service
 import { findCallbackTokenByRaw } from '../callbackToken.service';
 import type { ChannelWorkerConfig } from '../workerConfig';
 import { runWithCaptureSource } from '../../assistant/capture-events';
+import type { TelegramClient } from '../../telegram/client';
 
 export interface InboundWorkerDeps {
   readonly db: PrismaClient;
   readonly connections: ChannelConnectionService;
   readonly linkTokens: ChannelLinkTokenService;
   readonly assistantProviderRuntime?: AssistantProviderRuntime;
+  readonly telegramClient?: TelegramClient;
   readonly config: ChannelWorkerConfig;
   readonly owner: string;
 }
@@ -77,6 +79,7 @@ async function ensureOutboundDelivery(
   job: ClaimedInboundJob,
   text: string,
   replyMarkup?: unknown,
+  targetMessageId?: string,
 ): Promise<void> {
   try {
     await db.channelOutboundDelivery.create({
@@ -86,6 +89,7 @@ async function ensureOutboundDelivery(
         kind: 'SEND_MESSAGE',
         destinationChatId: job.externalChatId,
         renderedText: truncateOutbound(text),
+        targetMessageId,
         ...(replyMarkup ? { replyMarkup: replyMarkup as Prisma.InputJsonValue } : {}),
       },
     });
@@ -112,6 +116,27 @@ async function ensureKeyboardCleanupDelivery(db: PrismaClient, job: ClaimedInbou
   } catch (error) {
     if ((error as { code?: string }).code !== 'P2002') throw error;
   }
+}
+
+type CallbackProgress = { messageId?: string; cleared: boolean };
+
+async function showCallbackProgress(client: TelegramClient, job: ClaimedInboundJob, correlationId: string): Promise<CallbackProgress> {
+  const signal = AbortSignal.timeout(2500);
+  const clear = job.callbackMessageId
+    ? client.editMessageReplyMarkup(job.externalChatId, job.callbackMessageId, undefined, signal)
+    : undefined;
+  const [cleared, notice] = await Promise.allSettled([
+    clear,
+    client.sendMessage(job.externalChatId, 'Tunggu sebentar, permintaan kamu sedang diproses…', undefined, signal),
+  ]);
+  const messageId = notice.status === 'fulfilled' && notice.value.ok ? notice.value.messageId : undefined;
+  logEvent(messageId ? 'info' : 'warn', {
+    event: 'channel.telegram.callback_progress',
+    requestId: correlationId,
+    provider: 'telegram',
+    outcome: messageId ? 'sent' : 'failed',
+  });
+  return { messageId, cleared: cleared.status === 'fulfilled' && cleared.value?.ok === true };
 }
 
 /**
@@ -147,6 +172,7 @@ async function processCallbackJob(deps: InboundWorkerDeps, job: ClaimedInboundJo
     let replyText: string;
     let keyboard: ReturnType<typeof renderInlineKeyboard> | undefined;
     let clearOriginalKeyboard = false;
+    let progress: Promise<CallbackProgress> | undefined;
 
     if (guard.status === 'replay') {
       // A prior attempt already executed the callback action and recorded the
@@ -155,7 +181,9 @@ async function processCallbackJob(deps: InboundWorkerDeps, job: ClaimedInboundJo
       replyText = guard.renderedText;
     } else {
       const elapsed = startTimer();
-      const result = await processCallback({ db: deps.db, providerRuntime: deps.assistantProviderRuntime }, job, correlationId, found);
+      const result = await processCallback({ db: deps.db, providerRuntime: deps.assistantProviderRuntime }, job, correlationId, found, () => {
+        if (deps.telegramClient) progress = showCallbackProgress(deps.telegramClient, job, correlationId);
+      });
       terminalStatus = result.terminalStatus;
       replyText = result.replyText;
       clearOriginalKeyboard = result.clearOriginalKeyboard;
@@ -173,8 +201,9 @@ async function processCallbackJob(deps: InboundWorkerDeps, job: ClaimedInboundJo
       });
     }
 
-    await ensureOutboundDelivery(deps.db, job, replyText, keyboard);
-    if (clearOriginalKeyboard) {
+    const notice = await progress;
+    await ensureOutboundDelivery(deps.db, job, replyText, keyboard, notice?.messageId);
+    if (clearOriginalKeyboard && !notice?.cleared) {
       await ensureKeyboardCleanupDelivery(deps.db, job);
       logEvent('info', { event: 'channel.telegram.keyboard_cleanup_scheduled', requestId: correlationId, provider: 'telegram' });
     }
