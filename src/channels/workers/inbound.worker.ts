@@ -34,10 +34,10 @@ export interface InboundWorkerDeps {
 
 const PROVIDER_UNAVAILABLE_MESSAGE = 'The Assistant is not available right now. Please try again later.';
 
-async function markSucceeded(db: PrismaClient, jobId: string): Promise<void> {
+async function markSucceeded(db: PrismaClient, jobId: string, assistantTurnId?: string): Promise<void> {
   await db.channelInboundJob.update({
     where: { id: jobId },
-    data: { status: 'SUCCEEDED', completedAt: new Date(), leaseOwner: null, leaseExpiresAt: null },
+    data: { status: 'SUCCEEDED', completedAt: new Date(), leaseOwner: null, leaseExpiresAt: null, assistantTurnId },
   });
 }
 
@@ -155,13 +155,15 @@ async function processCallbackJob(deps: InboundWorkerDeps, job: ClaimedInboundJo
       replyText = guard.renderedText;
     } else {
       const elapsed = startTimer();
-      const result = await processCallback({ db: deps.db, providerRuntime: deps.assistantProviderRuntime }, job, correlationId);
+      const result = await processCallback({ db: deps.db, providerRuntime: deps.assistantProviderRuntime }, job, correlationId, found);
       terminalStatus = result.terminalStatus;
       replyText = result.replyText;
       clearOriginalKeyboard = result.clearOriginalKeyboard;
       if (result.keyboard) keyboard = renderInlineKeyboard(result.keyboard);
-      await stampTelegramChannel(deps.db, result.turnId, correlationId);
-      await completeCallbackOperation(deps.db, operationId, terminalStatus, replyText);
+      await Promise.all([
+        completeCallbackOperation(deps.db, operationId, terminalStatus, replyText),
+        stampTelegramChannel(deps.db, result.turnId, correlationId),
+      ]);
       logEvent('info', {
         event: 'channel.callback.completed',
         requestId: correlationId,
@@ -306,10 +308,11 @@ async function processMessageJob(deps: InboundWorkerDeps, job: ClaimedInboundJob
       await completeAssistantOperation(deps.db, operationId, turnId, replyText);
     }
 
-    await deps.db.channelInboundJob.update({ where: { id: job.id }, data: { assistantTurnId: turnId } });
-    await stampTelegramChannel(deps.db, turnId, correlationId);
-    await ensureOutboundDelivery(deps.db, job, replyText, keyboard);
-    await markSucceeded(deps.db, job.id);
+    await Promise.all([
+      stampTelegramChannel(deps.db, turnId, correlationId),
+      ensureOutboundDelivery(deps.db, job, replyText, keyboard),
+    ]);
+    await markSucceeded(deps.db, job.id, turnId);
     logEvent('info', { event: 'channel.inbound.completed', requestId: correlationId, provider: 'telegram', attempt: job.attempt });
   } catch (error) {
     const category = categorizeError(error);

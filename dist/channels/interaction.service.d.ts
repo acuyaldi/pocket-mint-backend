@@ -1,6 +1,7 @@
 import type { PrismaClient } from '../generated/prisma/client';
 import type { AssistantProviderRuntime } from '../assistant/provider-runtime';
 import type { ClaimedInboundJob } from './workers/claim';
+import { findCallbackTokenByRaw } from './callbackToken.service';
 import type { CallbackActionResult } from './interaction.types';
 export interface ChannelInteractionDeps {
     readonly db: PrismaClient;
@@ -24,4 +25,4 @@ export declare function renderApplicationResult(db: PrismaClient, connectionId: 
  * independent button presses on the same token (mirrors the Persistent
  * Clarification Engine's own PENDING->CONSUMED claim).
  */
-export declare function processCallback(deps: ChannelInteractionDeps, job: ClaimedInboundJob, correlationId: string): Promise<CallbackActionResult>;
+export declare function processCallback(deps: ChannelInteractionDeps, job: ClaimedInboundJob, correlationId: string, token?: Awaited<ReturnType<typeof findCallbackTokenByRaw>>): Promise<CallbackActionResult>;

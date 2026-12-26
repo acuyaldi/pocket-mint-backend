@@ -16,10 +16,10 @@ const interaction_service_1 = require("../interaction.service");
 const callbackToken_service_1 = require("../callbackToken.service");
 const capture_events_1 = require("../../assistant/capture-events");
 const PROVIDER_UNAVAILABLE_MESSAGE = 'The Assistant is not available right now. Please try again later.';
-async function markSucceeded(db, jobId) {
+async function markSucceeded(db, jobId, assistantTurnId) {
     await db.channelInboundJob.update({
         where: { id: jobId },
-        data: { status: 'SUCCEEDED', completedAt: new Date(), leaseOwner: null, leaseExpiresAt: null },
+        data: { status: 'SUCCEEDED', completedAt: new Date(), leaseOwner: null, leaseExpiresAt: null, assistantTurnId },
     });
 }
 /**
@@ -125,14 +125,16 @@ async function processCallbackJob(deps, job, correlationId) {
         }
         else {
             const elapsed = (0, logger_1.startTimer)();
-            const result = await (0, interaction_service_1.processCallback)({ db: deps.db, providerRuntime: deps.assistantProviderRuntime }, job, correlationId);
+            const result = await (0, interaction_service_1.processCallback)({ db: deps.db, providerRuntime: deps.assistantProviderRuntime }, job, correlationId, found);
             terminalStatus = result.terminalStatus;
             replyText = result.replyText;
             clearOriginalKeyboard = result.clearOriginalKeyboard;
             if (result.keyboard)
                 keyboard = (0, keyboardRenderer_1.renderInlineKeyboard)(result.keyboard);
-            await stampTelegramChannel(deps.db, result.turnId, correlationId);
-            await (0, assistantOperationGuard_1.completeCallbackOperation)(deps.db, operationId, terminalStatus, replyText);
+            await Promise.all([
+                (0, assistantOperationGuard_1.completeCallbackOperation)(deps.db, operationId, terminalStatus, replyText),
+                stampTelegramChannel(deps.db, result.turnId, correlationId),
+            ]);
             (0, logger_1.logEvent)('info', {
                 event: 'channel.callback.completed',
                 requestId: correlationId,
@@ -257,10 +259,11 @@ async function processMessageJob(deps, job, correlationId) {
             }
             await (0, assistantOperationGuard_1.completeAssistantOperation)(deps.db, operationId, turnId, replyText);
         }
-        await deps.db.channelInboundJob.update({ where: { id: job.id }, data: { assistantTurnId: turnId } });
-        await stampTelegramChannel(deps.db, turnId, correlationId);
-        await ensureOutboundDelivery(deps.db, job, replyText, keyboard);
-        await markSucceeded(deps.db, job.id);
+        await Promise.all([
+            stampTelegramChannel(deps.db, turnId, correlationId),
+            ensureOutboundDelivery(deps.db, job, replyText, keyboard),
+        ]);
+        await markSucceeded(deps.db, job.id, turnId);
         (0, logger_1.logEvent)('info', { event: 'channel.inbound.completed', requestId: correlationId, provider: 'telegram', attempt: job.attempt });
     }
     catch (error) {

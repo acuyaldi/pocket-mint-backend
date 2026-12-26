@@ -153,6 +153,7 @@ export function createAssistantConversationService(db: PrismaClient) {
         // below, against the plain `db` connection, after rollback.
         const turn = await tx.assistantTurn.create({ data: {
           conversationId, correlationId: input.correlationId, intent: input.intent.slice(0, 255), locale: input.locale,
+          status: input.status,
         }});
         await tx.assistantMessage.create({ data: {
           conversationId, turnId: turn.id, role: 'USER', source: input.source, content: input.content,

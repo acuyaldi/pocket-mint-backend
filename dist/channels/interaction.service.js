@@ -78,8 +78,10 @@ async function buildClarificationKeyboard(db, connectionId, conversationId, proj
     return buttons;
 }
 async function buildDraftKeyboard(db, connectionId, conversationId, draftId) {
-    const confirm = await (0, callbackToken_service_1.createCallbackToken)(db, { connectionId, conversationId, interactionType: 'DRAFT_CONFIRM', financialDraftId: draftId });
-    const cancel = await (0, callbackToken_service_1.createCallbackToken)(db, { connectionId, conversationId, interactionType: 'DRAFT_CANCEL', financialDraftId: draftId });
+    const [confirm, cancel] = await Promise.all([
+        (0, callbackToken_service_1.createCallbackToken)(db, { connectionId, conversationId, interactionType: 'DRAFT_CONFIRM', financialDraftId: draftId }),
+        (0, callbackToken_service_1.createCallbackToken)(db, { connectionId, conversationId, interactionType: 'DRAFT_CANCEL', financialDraftId: draftId }),
+    ]);
     return [
         { label: 'Confirm', token: confirm.token },
         { label: 'Cancel', token: cancel.token },
@@ -150,8 +152,8 @@ async function renderApplicationResult(db, connectionId, conversationId, result)
  * independent button presses on the same token (mirrors the Persistent
  * Clarification Engine's own PENDING->CONSUMED claim).
  */
-async function processCallback(deps, job, correlationId) {
-    const found = await (0, callbackToken_service_1.findCallbackTokenByRaw)(deps.db, job.text);
+async function processCallback(deps, job, correlationId, token) {
+    const found = token === undefined ? await (0, callbackToken_service_1.findCallbackTokenByRaw)(deps.db, job.text) : token;
     if (!found) {
         (0, logger_1.logEvent)('info', { event: 'channel.callback.terminal', requestId: correlationId, provider: 'telegram', terminalStatus: 'not_found' });
         return terminal('not_found');

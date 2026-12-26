@@ -106,8 +106,10 @@ async function buildDraftKeyboard(
   conversationId: string,
   draftId: string,
 ): Promise<InteractionButton[]> {
-  const confirm = await createCallbackToken(db, { connectionId, conversationId, interactionType: 'DRAFT_CONFIRM', financialDraftId: draftId });
-  const cancel = await createCallbackToken(db, { connectionId, conversationId, interactionType: 'DRAFT_CANCEL', financialDraftId: draftId });
+  const [confirm, cancel] = await Promise.all([
+    createCallbackToken(db, { connectionId, conversationId, interactionType: 'DRAFT_CONFIRM', financialDraftId: draftId }),
+    createCallbackToken(db, { connectionId, conversationId, interactionType: 'DRAFT_CANCEL', financialDraftId: draftId }),
+  ]);
   return [
     { label: 'Confirm', token: confirm.token },
     { label: 'Cancel', token: cancel.token },
@@ -207,8 +209,9 @@ export async function processCallback(
   deps: ChannelInteractionDeps,
   job: ClaimedInboundJob,
   correlationId: string,
+  token?: Awaited<ReturnType<typeof findCallbackTokenByRaw>>,
 ): Promise<CallbackActionResult> {
-  const found = await findCallbackTokenByRaw(deps.db, job.text);
+  const found = token === undefined ? await findCallbackTokenByRaw(deps.db, job.text) : token;
   if (!found) {
     logEvent('info', { event: 'channel.callback.terminal', requestId: correlationId, provider: 'telegram', terminalStatus: 'not_found' });
     return terminal('not_found');

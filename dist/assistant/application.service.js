@@ -174,8 +174,10 @@ function createAssistantApplicationService(deps) {
             return { httpStatus: operational.statusCode, response: { status: 'rejected', code: operational.code, message: safeMessage, correlationId, ...turn } };
         }
         const fallback = request.intent === 'transaction.create' ? 'Siapkan draft transaksi untuk konfirmasi.' : (0, persistence_1.monthlySummaryFallback)(validatedInput);
-        const turn = await deps.conversations.beginTurn({ userId, conversationId: request.conversationId, correlationId, intent: request.intent, locale, content: provided ?? fallback, source: provided ? 'USER_PROVIDED' : 'CANONICAL_FALLBACK' });
-        await deps.conversations.markTurnRunning(turn.turnId);
+        const turn = await deps.conversations.beginTurn({
+            userId, conversationId: request.conversationId, correlationId, intent: request.intent, locale,
+            content: provided ?? fallback, source: provided ? 'USER_PROVIDED' : 'CANONICAL_FALLBACK', status: 'RUNNING',
+        });
         const contract = deps.toolRegistry.get(resolved.toolId);
         const policy = (0, policy_1.evaluatePolicy)(contract);
         const redactedInput = request.intent === 'transaction.create' ? { operation: 'transaction.create' } : (0, persistence_1.monthlySummaryInputForAudit)(validatedInput);

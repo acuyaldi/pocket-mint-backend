@@ -70,10 +70,17 @@ function createAssistantFinancialDraftService(db, transactions, deps, clock = ()
     async function prepare(input) {
         const client = input.transaction ?? db;
         const isTransfer = input.type === 'TRANSFER';
-        const wallet = await client.wallet.findFirst({ where: { id: input.walletId, userId: input.userId }, select: { id: true, type: true } });
+        const walletQuery = client.wallet.findFirst({ where: { id: input.walletId, userId: input.userId }, select: { id: true, type: true } });
+        const categoryQuery = !isTransfer && input.categoryId ? client.category.findFirst({
+            where: { id: input.categoryId, userId: input.userId, type: input.type },
+            select: { id: true, name: true },
+        }) : null;
+        // Keep queries sequential when the caller supplies a single transaction connection.
+        const [wallet, category] = input.transaction
+            ? [await walletQuery, await categoryQuery]
+            : await Promise.all([walletQuery, categoryQuery]);
         if (!wallet)
             throw errors_1.AssistantError.draftNotFound();
-        let category = null;
         let toWallet = null;
         if (isTransfer) {
             if (input.categoryId)
@@ -89,15 +96,8 @@ function createAssistantFinancialDraftService(db, transactions, deps, clock = ()
             if (!toWallet)
                 throw errors_1.AssistantError.draftNotFound();
         }
-        else {
-            if (!input.categoryId)
-                throw errors_1.AssistantError.draftNotFound();
-            category = await client.category.findFirst({
-                where: { id: input.categoryId, userId: input.userId, type: input.type },
-                select: { id: true, name: true },
-            });
-            if (!category)
-                throw errors_1.AssistantError.draftNotFound();
+        else if (!category) {
+            throw errors_1.AssistantError.draftNotFound();
         }
         const now = input.now ?? new Date();
         // P2003: the conversation (or its turn/execution) was deleted after the
