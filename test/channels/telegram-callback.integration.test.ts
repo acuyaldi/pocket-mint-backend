@@ -25,7 +25,7 @@ import { createTelegramService } from '../../src/telegram/telegram.service';
 import { createCallbackToken } from '../../src/channels/callbackToken.service';
 import { processCallback } from '../../src/channels/interaction.service';
 import { processJob, type InboundWorkerDeps } from '../../src/channels/workers/inbound.worker';
-import { claimInboundJobs, claimOutboundDeliveries } from '../../src/channels/workers/claim';
+import { claimInboundJobs } from '../../src/channels/workers/claim';
 import { processDelivery } from '../../src/channels/workers/outbound.worker';
 import type { ChannelWorkerConfig } from '../../src/channels/workerConfig';
 
@@ -197,8 +197,10 @@ describe.skipIf(!url)('Telegram interactive callbacks (disposable PostgreSQL)', 
     };
     const owner = 'receipt-sender';
     const config = workerConfig();
-    const claimed = await claimOutboundDeliveries(db(), { batchSize: config.batchSize, leaseMs: config.leaseMs, owner });
-    for (const delivery of claimed) await processDelivery({ db: db(), owner, config, client }, delivery);
+    // This test only sends the receipt and keyboard cleanup enqueued by its own callback.
+    for (const delivery of deliveries) {
+      await processDelivery({ db: db(), owner, config, client }, { ...delivery, attempt: delivery.attempt + 1 });
+    }
     expect(client.sendMessage).toHaveBeenCalledWith(chatId, receiptText);
     expect(client.editMessageReplyMarkup).toHaveBeenCalledWith(chatId, '900');
 

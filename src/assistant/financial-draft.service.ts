@@ -10,7 +10,7 @@ import { AssistantError } from './errors';
 import { effectiveDraftStatus } from './effective-status';
 import { ASSISTANT_FINANCIAL_DRAFT_TTL_MS, renderTransactionDraftPreview, validateIdempotencyKey } from './financial-draft';
 import type { TransactionCreateInput } from './tools';
-import type { AssistantCaptureField } from '../generated/prisma/client';
+import type { AssistantCaptureField, AssistantFinancialDraft } from '../generated/prisma/client';
 import type { CaptureEventEmitter } from './capture-events';
 import { renderCommittedTransaction } from './renderer';
 
@@ -80,21 +80,57 @@ function preview(input: DraftReadyTransactionInput & {
   };
 }
 
-/**
- * Archived-conversation guard (Phase 38.1) for confirm()/cancel() — the Web
- * routes and the Telegram buttons both land here. Row-locks the draft's
- * conversation for the rest of the caller's transaction: FOR NO KEY UPDATE
- * conflicts with a concurrent archive/restore (UPDATE) and delete, so the
- * status read here cannot change before this transaction commits — a confirm
- * either commits while the conversation is ACTIVE or is rejected — but it
- * does not block the FK inserts of turns/messages. Rejection writes nothing:
- * the draft stays PENDING_CONFIRMATION and becomes confirmable again once the
- * conversation is restored (until its TTL).
- */
-async function assertConversationActive(tx: Prisma.TransactionClient, conversationId: string): Promise<void> {
-  const status = await lockConversation(tx, conversationId);
+function assertDraftConversationActive(status: string | null | undefined): void {
   if (!status) throw AssistantError.draftNotFound();
   if (status !== 'ACTIVE') throw AssistantError.conversationArchived();
+}
+
+type ConfirmationRead = {
+  hasKey: boolean;
+  keyDraftId: string | null;
+  conversationStatus: string | null;
+} & (
+  | { id: null }
+  | (DraftRowForValidation & Pick<AssistantFinancialDraft, 'id' | 'status' | 'conversationId' | 'transactionId' | 'expiresAt'>)
+);
+
+/**
+ * Runs after the draft advisory lock, in a fresh statement snapshot. Read the
+ * key even if the draft is missing, so an existing key conflict still wins.
+ * Only an actionable draft with a matching or unused key needs to lock its
+ * conversation. Keep the same conversation lock as lockConversation(), ahead
+ * of all Assistant row writes and until the transaction completes.
+ */
+async function readConfirmationDraft(tx: Prisma.TransactionClient, userId: string, draftId: string, key: string) {
+  const [row] = await tx.$queryRaw<ConfirmationRead[]>(Prisma.sql`
+    SELECT d.id,
+      d.status::text AS "status",
+      d.conversation_id AS "conversationId",
+      d.transaction_id AS "transactionId",
+      d.transaction_type::text AS "transactionType",
+      d.amount,
+      d.wallet_id AS "walletId",
+      d.to_wallet_id AS "toWalletId",
+      d.category_id AS "categoryId",
+      d.transaction_date AS "transactionDate",
+      d.description,
+      d.expires_at AS "expiresAt",
+      (k.id IS NOT NULL) AS "hasKey",
+      k.draft_id AS "keyDraftId",
+      c.status::text AS "conversationStatus"
+    FROM (VALUES (1)) AS request(seed)
+    LEFT JOIN assistant_financial_drafts d ON d.id = ${draftId} AND d.user_id = ${userId}
+    LEFT JOIN assistant_idempotency_records k ON k.user_id = ${userId} AND k.key = ${key}
+    LEFT JOIN LATERAL (
+      SELECT status FROM assistant_conversations
+      WHERE id = d.conversation_id AND d.status = 'PENDING_CONFIRMATION'
+        AND (k.id IS NULL OR k.draft_id = d.id)
+      FOR NO KEY UPDATE
+    ) c ON TRUE
+  `);
+  if (row.hasKey && row.keyDraftId !== draftId) throw AssistantError.idempotencyConflict();
+  if (row.id === null) throw AssistantError.draftNotFound();
+  return row;
 }
 
 export function createAssistantFinancialDraftService(
@@ -175,17 +211,14 @@ export function createAssistantFinancialDraftService(
     try {
       const result = await db.$transaction(async (tx) => {
         await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${draftId}, 0))::text AS "lock"`);
-        const existingKey = await tx.assistantIdempotencyRecord.findUnique({ where: { userId_key: { userId, key } } });
-        if (existingKey && existingKey.draftId !== draftId) throw AssistantError.idempotencyConflict();
-        let draft = await tx.assistantFinancialDraft.findFirst({ where: { id: draftId, userId } });
-        if (!draft) throw AssistantError.draftNotFound();
+        const draft = await readConfirmationDraft(tx, userId, draftId, key);
         if (draft.status === 'COMMITTED' && draft.transactionId) {
           return { ...committedResult(draft), idempotencyOutcome: 'replay' as const };
         }
         const now = clock();
         // A terminal draft keeps answering with its own status (below); only a
         // still-actionable one is held back by an archived conversation.
-        if (draft.status === 'PENDING_CONFIRMATION') await assertConversationActive(tx, draft.conversationId);
+        if (draft.status === 'PENDING_CONFIRMATION') assertDraftConversationActive(draft.conversationStatus);
         if (effectiveDraftStatus(draft, now) !== draft.status) {
           // Lazy EXPIRED transition (Phase 37.3). Race-safe against a
           // concurrent confirm/cancel on the SAME draft: both acquired the
@@ -198,9 +231,7 @@ export function createAssistantFinancialDraftService(
           // this write can lose a real TOCTOU and throw Prisma P2025 —
           // translated into the same typed 404 `owned()`-style lookups use,
           // never an unhandled 500 (same helper as Phase 37.2).
-          draft = await withPrismaErrorTranslation(
-            // `draftId` (the function parameter) is the same row — `draft.id`
-            // would re-narrow to possibly-null inside this closure.
+          await withPrismaErrorTranslation(
             () => tx.assistantFinancialDraft.update({ where: { id: draftId }, data: { status: 'EXPIRED' } }),
             { P2025: () => AssistantError.draftNotFound() },
           );
@@ -318,7 +349,7 @@ export function createAssistantFinancialDraftService(
         if (claimed.count !== 1) throw AssistantError.draftConflict('TERMINAL');
         // One write instead of create-then-update. A same-key race on another
         // draft still loses here with P2002 and rolls back (handled below).
-        if (existingKey) await tx.assistantIdempotencyRecord.update({ where: { userId_key: { userId, key } }, data: { transactionId: created.id } });
+        if (draft.hasKey) await tx.assistantIdempotencyRecord.update({ where: { userId_key: { userId, key } }, data: { transactionId: created.id } });
         else await tx.assistantIdempotencyRecord.create({ data: { userId, draftId, operation: CONFIRM_INTENT, key, transactionId: created.id } });
 
         const receiptWallet = created.toWalletName ? `${created.walletName} ke ${created.toWalletName}` : created.walletName;
@@ -426,7 +457,7 @@ export function createAssistantFinancialDraftService(
       if (!draft) throw AssistantError.draftNotFound();
       if (draft.status === 'CANCELLED') return cancelledResult(draft);
       const now = clock();
-      if (draft.status === 'PENDING_CONFIRMATION') await assertConversationActive(tx, draft.conversationId);
+      if (draft.status === 'PENDING_CONFIRMATION') assertDraftConversationActive(await lockConversation(tx, draft.conversationId));
       if (effectiveDraftStatus(draft, now) !== draft.status) {
         // Same lazy EXPIRED transition and race-safety rationale as confirm()
         // (Phase 37.3) — serialized against a concurrent confirm()/cancel()
