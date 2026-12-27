@@ -77,6 +77,21 @@ function normalizeProviderError(error: unknown): AssistantProviderError {
   return error instanceof AssistantProviderError ? error : AssistantProviderError.unavailable();
 }
 
+// Only handle complete, unambiguous salary statements. Other wording is
+// still interpreted by the provider, particularly dates and multiple entries.
+const SALARY_DEPOSIT = /^(?:(?:tolong\s+)?catat\s+)?(?:(?:baru\s+)?(?:masuk|terima|dapat|dapet)\s+gaji|gaji\s+masuk)(?:\s+sebesar)?\s+((?:rp\s*)?\d[\d.,]*(?:\s*(?:rb|ribu|jt|juta|k))?)\s+(?:ke|di)\s+([\p{L}\p{M}\d][\p{L}\p{M}\d ()-]{0,63})[.!]?$/iu;
+const EXTRA_SALARY_INSTRUCTIONS = /\b(?:belum|bukan|tanggal|tgl|kemarin|besok|hari|bulan|tahun|dan|atau|tapi|untuk|buat|catat|catatan|sebagian|sisanya|lagi|juga|sekalian|kalau|jika)\b/iu;
+
+function explicitSalaryDeposit(message: string) {
+  const match = SALARY_DEPOSIT.exec(message.normalize('NFKC'));
+  if (!match) return undefined;
+  const walletReference = match[2].trim();
+  if (EXTRA_SALARY_INSTRUCTIONS.test(walletReference)) return undefined;
+  const amount = recoverSingleExplicitIndonesianAmount(match[1]);
+  if (amount === null) return undefined;
+  return { type: 'INCOME' as const, amount, walletReference, description: 'Gaji', categoryReference: 'Gaji' };
+}
+
 function recoverMissingTransactionFields(output: unknown, message: string): unknown {
   if (typeof output !== 'object' || output === null || Array.isArray(output)) return output;
   const plan = output as Record<string, unknown>;
@@ -205,6 +220,13 @@ export function createAssistantProviderRuntime(deps: RuntimeDependencies) {
     if (!message) throw AssistantError.invalidRequest('message is required');
     assertAssistantMessageLength(message);
     const locale = input.locale?.trim() || 'id-ID';
+    const salary = explicitSalaryDeposit(message);
+    if (salary && deps.toolRegistry.get('transaction.create')) {
+      logEvent('info', { event: 'assistant.salary.draft_requested', requestId: correlationId });
+      return deps.application.execute(userId, correlationId, {
+        conversationId: input.conversationId, message, intent: 'transaction.create', arguments: salary, locale,
+      });
+    }
     const conversationId = await deps.conversations.establishConversation(userId, input.conversationId, locale);
     const context = await deps.application.prepareProviderExecution({ userId, conversationId, currentRequest: message });
     const abortController = new AbortController();

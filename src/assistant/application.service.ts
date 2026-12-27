@@ -144,6 +144,20 @@ export function createAssistantApplicationService(deps: {
     });
   }
 
+  // Start an independent read now, but surface its failure only if the
+  // earlier wallet/merchant result does not already end this turn.
+  function startEntityLookup(lookup: Promise<EntityResolutionResult>) {
+    const result = lookup.then(
+      value => ({ ok: true as const, value }),
+      error => ({ ok: false as const, error }),
+    );
+    return async () => {
+      const settled = await result;
+      if (!settled.ok) throw settled.error;
+      return settled.value;
+    };
+  }
+
   // ---- Clarification creation helper ---------------------------------------
 
   async function createEntityClarification(params: {
@@ -308,7 +322,16 @@ export function createAssistantApplicationService(deps: {
       return executeTransferCreate(userId, correlationId, turn, executionId, startedAt, transactionInput);
     }
 
-    // Step 1: Resolve wallet
+    // The reads are independent. Preserve the user-facing order for questions.
+    const explicitMerchantRef = (transactionInput as { merchantReference?: string }).merchantReference;
+    const merchantRef = explicitMerchantRef ?? (deps.entityResolution ? transactionInput.description : undefined) ?? '';
+    const categoryRef = (transactionInput as { categoryReference?: string }).categoryReference;
+    const merchantLookup = merchantRef && deps.entityResolution
+      ? startEntityLookup(resolveEntity(userId, 'merchant', merchantRef))
+      : undefined;
+    const categoryLookup = categoryRef
+      ? startEntityLookup(resolveEntity(userId, 'category', categoryRef, transactionInput.type))
+      : undefined;
     const hasWalletRef = 'walletReference' in transactionInput;
     let walletData: ResolvedWallet | undefined;
     let lastClarificationId: string | undefined;
@@ -358,14 +381,10 @@ export function createAssistantApplicationService(deps: {
     }
 
     // Step 2: Resolve merchant (from merchantReference, or description)
-    const explicitMerchantRef = (transactionInput as { merchantReference?: string }).merchantReference;
-    const merchantRef = explicitMerchantRef
-      ?? (deps.entityResolution ? transactionInput.description : undefined)
-      ?? '';
     let merchantData: ResolvedMerchant | undefined;
 
-    if (merchantRef && deps.entityResolution) {
-      const merchantResult = await resolveEntity(userId, 'merchant', merchantRef);
+    if (merchantLookup) {
+      const merchantResult = await merchantLookup();
 
       // Only a merchant the user actually named is worth a question. Ambiguity in
       // a merchant guessed from the description is dropped — the merchant is
@@ -409,11 +428,10 @@ export function createAssistantApplicationService(deps: {
     }
 
     // Step 3: Resolve category (from categoryReference if present)
-    const categoryRef = (transactionInput as { categoryReference?: string }).categoryReference;
     let categoryData: ResolvedCategory | undefined;
 
-    if (categoryRef) {
-      const categoryResult = await resolveEntity(userId, 'category', categoryRef, transactionInput.type);
+    if (categoryLookup) {
+      const categoryResult = await categoryLookup();
 
       if (categoryResult.kind === 'ambiguous') {
         const canonical = buildCanonicalContext(transactionInput, walletData, merchantData);

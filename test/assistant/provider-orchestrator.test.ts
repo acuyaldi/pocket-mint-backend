@@ -95,6 +95,30 @@ function missingAmountTransactionPlan() {
 }
 
 describe('Assistant provider runtime orchestration', () => {
+  it('prepares an explicit salary deposit without a provider call', async () => {
+    const { runtime, application, provider, audit } = setup();
+    provider.generateStructuredResponse.mockRejectedValue(AssistantProviderError.unavailable());
+    const message = 'Masuk gaji sebesar Rp5.000.000 ke BCA';
+    await runtime.sendMessage('u1', 'corr-salary', { conversationId: 'c1', message });
+    expect(provider.generateStructuredResponse).not.toHaveBeenCalled();
+    expect(application.prepareProviderExecution).not.toHaveBeenCalled();
+    expect(audit.begin).not.toHaveBeenCalled();
+    expect(application.execute).toHaveBeenCalledWith('u1', 'corr-salary', {
+      conversationId: 'c1', message, intent: 'transaction.create', locale: 'id-ID',
+      arguments: { type: 'INCOME', amount: '5000000', walletReference: 'BCA', description: 'Gaji', categoryReference: 'Gaji' },
+    });
+  });
+
+  it.each([
+    'Masuk gaji sebesar 5 juta ke BCA kemarin',
+    'Masuk gaji sebesar 5 juta ke BCA dan 2 juta ke tunai',
+    'Masuk gaji sebesar 5 juta ke BCA?',
+    'Gaji belum masuk',
+  ])('leaves non-explicit salary statements to the provider: %s', async (message) => {
+    const { runtime, provider } = setup();
+    await runtime.sendMessage('u1', 'corr-salary-fallback', { message });
+    expect(provider.generateStructuredResponse).toHaveBeenCalledOnce();
+  });
   it('prepares context, calls the provider, and delegates a valid intent exactly once', async () => {
     const { runtime, application, conversations, provider, audit } = setup();
     const result = await runtime.sendMessage('u1', 'corr-1', { message: ' Ringkas Juli ' });
