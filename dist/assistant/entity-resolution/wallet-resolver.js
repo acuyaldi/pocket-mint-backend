@@ -1,7 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.WALLET_TRANSACTION_CREATE_CONSTRAINTS = void 0;
+exports.WALLET_INCOME_CONSTRAINTS = exports.WALLET_TRANSACTION_CREATE_CONSTRAINTS = void 0;
 exports.createWalletResolver = createWalletResolver;
+const financial_1 = require("../../utils/financial");
 const candidate_1 = require("./candidate");
 const errors_1 = require("./errors");
 const matching_1 = require("./matching");
@@ -11,15 +12,19 @@ exports.WALLET_TRANSACTION_CREATE_CONSTRAINTS = Object.freeze({
     eligibleFor: 'transaction.create',
     activeOnly: true,
 });
+exports.WALLET_INCOME_CONSTRAINTS = Object.freeze({
+    ...exports.WALLET_TRANSACTION_CREATE_CONSTRAINTS,
+    assetOnly: true,
+});
 function isTransactionCreateConstraints(value) {
     if (typeof value !== 'object' || value === null || Array.isArray(value))
         return false;
-    const keys = Object.keys(value).sort();
-    return keys.length === 2
-        && keys[0] === 'activeOnly'
-        && keys[1] === 'eligibleFor'
+    const keys = Object.keys(value);
+    return keys.includes('activeOnly')
+        && keys.includes('eligibleFor')
         && value.activeOnly === true
-        && value.eligibleFor === 'transaction.create';
+        && value.eligibleFor === 'transaction.create'
+        && (keys.length === 2 || (keys.length === 3 && keys.includes('assetOnly') && value.assetOnly === true));
 }
 function aliasesFromTrustedWalletName(name) {
     const normalized = (0, normalization_1.normalizeEntityReference)(name);
@@ -67,7 +72,11 @@ function createWalletResolver(db) {
             }
             const client = scope.transaction ?? db;
             const wallets = await client.wallet.findMany({
-                where: { userId: authenticatedUserId, isArchived: false },
+                where: {
+                    userId: authenticatedUserId,
+                    isArchived: false,
+                    ...(trustedConstraints.assetOnly ? { type: { in: [...financial_1.ASSET_WALLET_TYPES] } } : {}),
+                },
                 select: {
                     id: true,
                     name: true,

@@ -29,8 +29,11 @@ function createTelegramService(deps) {
         }
         const connection = await deps.connections.getActiveConnection('TELEGRAM', envelope.externalSenderId);
         const isNew = await (0, inboundJob_service_1.createInboundJob)(deps.db, connection?.id ?? null, envelope);
+        if (isNew)
+            deps.onInboundAccepted?.();
         if (envelope.kind === 'CALLBACK' && envelope.callbackQueryId) {
-            const acknowledged = await deps.client.answerCallbackQuery(envelope.callbackQueryId).catch(() => ({ ok: false, category: 'provider_unavailable' }));
+            const acknowledged = await deps.client.answerCallbackQuery(envelope.callbackQueryId)
+                .catch(() => ({ ok: false, category: 'provider_unavailable' }));
             (0, logger_1.logEvent)(acknowledged.ok ? 'info' : 'warn', {
                 event: 'channel.telegram.callback_acknowledged',
                 requestId: correlationId,

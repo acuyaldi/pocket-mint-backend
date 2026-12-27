@@ -179,9 +179,9 @@ describe.skipIf(!url)('Assistant capture events (disposable PostgreSQL)', () => 
 
     const options = await message('kopi susu 25rb pakai BCA');
     const draftButtons = await press(options[0]!);
-    await press(draftButtons.find((b) => b.text === 'Confirm')!);
+    await press(draftButtons.find((b) => b.text === 'Konfirmasi')!);
     const directButtons = await message('kopi susu 10rb pakai BCA Debit');
-    await press(directButtons.find((b) => b.text === 'Cancel')!);
+    await press(directButtons.find((b) => b.text === 'Batal')!);
     await message('kopi susu pakai BCA Debit');
     return { user };
   }

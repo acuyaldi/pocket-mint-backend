@@ -1,11 +1,13 @@
 import type { PrismaClient } from '../generated/prisma/client';
-import type { AssistantProviderRuntime } from '../assistant/provider-runtime';
+import type { AssistantProviderRuntime, EditedDraft } from '../assistant/provider-runtime';
 import type { ClaimedInboundJob } from './workers/claim';
+import { findCallbackTokenByRaw } from './callbackToken.service';
 import type { CallbackActionResult } from './interaction.types';
 export interface ChannelInteractionDeps {
     readonly db: PrismaClient;
     readonly providerRuntime: AssistantProviderRuntime;
 }
+export declare function renderEditedDraft(db: PrismaClient, connectionId: string, conversationId: string, draft: EditedDraft): Promise<CallbackActionResult>;
 /**
  * Interprets an AssistantApplicationResult (from a callback-driven
  * clarification select/cancel, OR the very first message-path Assistant
@@ -24,4 +26,4 @@ export declare function renderApplicationResult(db: PrismaClient, connectionId: 
  * independent button presses on the same token (mirrors the Persistent
  * Clarification Engine's own PENDING->CONSUMED claim).
  */
-export declare function processCallback(deps: ChannelInteractionDeps, job: ClaimedInboundJob, correlationId: string): Promise<CallbackActionResult>;
+export declare function processCallback(deps: ChannelInteractionDeps, job: ClaimedInboundJob, correlationId: string, token?: Awaited<ReturnType<typeof findCallbackTokenByRaw>>, onAccepted?: () => void): Promise<CallbackActionResult>;

@@ -1,7 +1,45 @@
 import { describe, expect, it, vi } from 'vitest';
-import { runWorkerLoop } from '../../../src/channels/workers/loop';
+import { createWorkerWakeSignal, runWorkerLoop } from '../../../src/channels/workers/loop';
 
 describe('runWorkerLoop', () => {
+  it('wakes an idle worker without waiting for the fallback interval', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const wakeSignal = createWorkerWakeSignal();
+    const poll = vi.fn().mockResolvedValue(0);
+    const loop = runWorkerLoop({ signal: controller.signal, pollIntervalMs: 2000, poll, wakeSignal });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(poll).toHaveBeenCalledTimes(1);
+      wakeSignal.wake();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(poll).toHaveBeenCalledTimes(2);
+    } finally {
+      controller.abort();
+      await loop;
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not lose a wakeup while an empty database poll is in flight', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const wakeSignal = createWorkerWakeSignal();
+    let finishPoll!: (count: number) => void;
+    const poll = vi.fn().mockResolvedValue(0)
+      .mockReturnValueOnce(new Promise<number>(resolve => { finishPoll = resolve; }));
+    const loop = runWorkerLoop({ signal: controller.signal, pollIntervalMs: 2000, poll, wakeSignal });
+    try {
+      wakeSignal.wake();
+      finishPoll(0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(poll).toHaveBeenCalledTimes(2);
+    } finally {
+      controller.abort();
+      await loop;
+      vi.useRealTimers();
+    }
+  });
   it('stops promptly when the signal is already aborted', async () => {
     const controller = new AbortController();
     controller.abort();

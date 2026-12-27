@@ -19,6 +19,7 @@ import type { AssistantFinancialDraftService } from './financial-draft.service';
 import type { AssistantContextService, BuildAssistantExecutionContextInput } from './context.service';
 import {
   WALLET_TRANSACTION_CREATE_CONSTRAINTS,
+  WALLET_INCOME_CONSTRAINTS,
   MERCHANT_TRANSACTION_CREATE_CONSTRAINTS,
   categoryConstraintsForType,
   type EntityResolutionResult,
@@ -127,7 +128,7 @@ export function createAssistantApplicationService(deps: {
     }
 
     const constraints = entityType === 'wallet'
-      ? WALLET_TRANSACTION_CREATE_CONSTRAINTS
+      ? (transactionType === 'INCOME' ? WALLET_INCOME_CONSTRAINTS : WALLET_TRANSACTION_CREATE_CONSTRAINTS)
       : entityType === 'merchant'
         ? MERCHANT_TRANSACTION_CREATE_CONSTRAINTS
         : categoryConstraintsForType(transactionType ?? 'EXPENSE');
@@ -142,6 +143,20 @@ export function createAssistantApplicationService(deps: {
       trustedConstraints: constraints,
       ...(transaction ? { transaction } : {}),
     });
+  }
+
+  // Start an independent read now, but surface its failure only if the
+  // earlier wallet/merchant result does not already end this turn.
+  function startEntityLookup(lookup: Promise<EntityResolutionResult>) {
+    const result = lookup.then(
+      value => ({ ok: true as const, value }),
+      error => ({ ok: false as const, error }),
+    );
+    return async () => {
+      const settled = await result;
+      if (!settled.ok) throw settled.error;
+      return settled.value;
+    };
   }
 
   // ---- Clarification creation helper ---------------------------------------
@@ -276,8 +291,10 @@ export function createAssistantApplicationService(deps: {
       return { httpStatus: operational.statusCode, response: { status: 'rejected', code: operational.code, message: safeMessage, correlationId, ...turn } };
     }
     const fallback = request.intent === 'transaction.create' ? 'Siapkan draft transaksi untuk konfirmasi.' : monthlySummaryFallback(validatedInput as { month: string });
-    const turn = await deps.conversations.beginTurn({ userId, conversationId: request.conversationId, correlationId, intent: request.intent, locale, content: provided ?? fallback, source: provided ? 'USER_PROVIDED' : 'CANONICAL_FALLBACK' });
-    await deps.conversations.markTurnRunning(turn.turnId);
+    const turn = await deps.conversations.beginTurn({
+      userId, conversationId: request.conversationId, correlationId, intent: request.intent, locale,
+      content: provided ?? fallback, source: provided ? 'USER_PROVIDED' : 'CANONICAL_FALLBACK', status: 'RUNNING',
+    });
     const contract = deps.toolRegistry.get(resolved.toolId)!;
     const policy = evaluatePolicy(contract);
     const redactedInput = request.intent === 'transaction.create' ? { operation: 'transaction.create' } : monthlySummaryInputForAudit(validatedInput as { month: string });
@@ -306,14 +323,23 @@ export function createAssistantApplicationService(deps: {
       return executeTransferCreate(userId, correlationId, turn, executionId, startedAt, transactionInput);
     }
 
-    // Step 1: Resolve wallet
+    // The reads are independent. Preserve the user-facing order for questions.
+    const explicitMerchantRef = (transactionInput as { merchantReference?: string }).merchantReference;
+    const merchantRef = explicitMerchantRef ?? (deps.entityResolution ? transactionInput.description : undefined) ?? '';
+    const categoryRef = (transactionInput as { categoryReference?: string }).categoryReference;
+    const merchantLookup = merchantRef && deps.entityResolution
+      ? startEntityLookup(resolveEntity(userId, 'merchant', merchantRef))
+      : undefined;
+    const categoryLookup = categoryRef
+      ? startEntityLookup(resolveEntity(userId, 'category', categoryRef, transactionInput.type))
+      : undefined;
     const hasWalletRef = 'walletReference' in transactionInput;
     let walletData: ResolvedWallet | undefined;
     let lastClarificationId: string | undefined;
 
     if (hasWalletRef) {
       const ref = (transactionInput as { walletReference: string }).walletReference;
-      const walletResult = await resolveEntity(userId, 'wallet', ref);
+      const walletResult = await resolveEntity(userId, 'wallet', ref, transactionInput.type);
 
       if (walletResult.kind === 'ambiguous') {
         const canonical = buildCanonicalContext(transactionInput);
@@ -356,14 +382,10 @@ export function createAssistantApplicationService(deps: {
     }
 
     // Step 2: Resolve merchant (from merchantReference, or description)
-    const explicitMerchantRef = (transactionInput as { merchantReference?: string }).merchantReference;
-    const merchantRef = explicitMerchantRef
-      ?? (deps.entityResolution ? transactionInput.description : undefined)
-      ?? '';
     let merchantData: ResolvedMerchant | undefined;
 
-    if (merchantRef && deps.entityResolution) {
-      const merchantResult = await resolveEntity(userId, 'merchant', merchantRef);
+    if (merchantLookup) {
+      const merchantResult = await merchantLookup();
 
       // Only a merchant the user actually named is worth a question. Ambiguity in
       // a merchant guessed from the description is dropped — the merchant is
@@ -407,11 +429,10 @@ export function createAssistantApplicationService(deps: {
     }
 
     // Step 3: Resolve category (from categoryReference if present)
-    const categoryRef = (transactionInput as { categoryReference?: string }).categoryReference;
     let categoryData: ResolvedCategory | undefined;
 
-    if (categoryRef) {
-      const categoryResult = await resolveEntity(userId, 'category', categoryRef, transactionInput.type);
+    if (categoryLookup) {
+      const categoryResult = await categoryLookup();
 
       if (categoryResult.kind === 'ambiguous') {
         const canonical = buildCanonicalContext(transactionInput, walletData, merchantData);
@@ -810,8 +831,8 @@ export function createAssistantApplicationService(deps: {
       locale,
       content: 'Pilih opsi klarifikasi.',
       source: 'USER_PROVIDED',
+      status: 'RUNNING',
     });
-    await deps.conversations.markTurnRunning(turn.turnId);
 
     const executionId = await deps.conversations.beginToolExecution({
       ...turn, correlationId, toolId: 'clarification.select',

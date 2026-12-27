@@ -18,6 +18,30 @@ function buildDeps(overrides: Partial<OutboundWorkerDeps> = {}): OutboundWorkerD
 }
 
 describe('processDelivery', () => {
+  it('replaces a processing message with the result and its next keyboard', async () => {
+    const client = { editMessageText: vi.fn().mockResolvedValue({ ok: true }), sendMessage: vi.fn() };
+    const deps = buildDeps({ client: client as never });
+    const keyboard = { inline_keyboard: [[{ text: 'Confirm', callback_data: 'cbk_1' }]] };
+    await processDelivery(deps, delivery({ targetMessageId: '902', replyMarkup: keyboard }));
+    expect(client.editMessageText).toHaveBeenCalledWith('chat-1', '902', 'hello', keyboard);
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(deps.db.channelOutboundDelivery.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'SENT', providerMessageId: '902' }),
+    }));
+  });
+
+  it('sends the result separately when the processing message cannot be edited', async () => {
+    const client = {
+      editMessageText: vi.fn().mockResolvedValue({ ok: false, category: 'provider_invalid_response' }),
+      sendMessage: vi.fn().mockResolvedValue({ ok: true, messageId: '903' }),
+    };
+    const deps = buildDeps({ client: client as never });
+    await processDelivery(deps, delivery({ targetMessageId: '902' }));
+    expect(client.sendMessage).toHaveBeenCalledWith('chat-1', 'hello');
+    expect(deps.db.channelOutboundDelivery.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'SENT', providerMessageId: '903' }),
+    }));
+  });
   it('marks SENT on a successful send', async () => {
     const client = { sendMessage: vi.fn().mockResolvedValue({ ok: true }), setWebhook: vi.fn(), deleteWebhook: vi.fn() };
     const deps = buildDeps({ client: client as never });

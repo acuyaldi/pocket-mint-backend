@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.ASSET_WALLET_TYPES = void 0;
 exports.classifyWalletForNetWorth = classifyWalletForNetWorth;
 exports.calculateNetWorth = calculateNetWorth;
 const client_1 = require("../generated/prisma/client");
@@ -17,6 +18,7 @@ function classifyWalletForNetWorth(type) {
             throw new Error(`Unsupported wallet type: ${type}`);
     }
 }
+exports.ASSET_WALLET_TYPES = Object.freeze(Object.values(client_1.WalletType).filter(type => classifyWalletForNetWorth(type) === 'ASSET'));
 /**
  * Menghitung net worth, total aset, dan total utang dari array wallet.
  * Menggunakan Prisma.Decimal untuk presisi finansial.

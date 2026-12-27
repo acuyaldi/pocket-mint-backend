@@ -235,7 +235,7 @@ describe('Assistant application lifecycle', () => {
     expect(conversations.finalize).toHaveBeenCalledTimes(1);
   });
 
-  it('resolves wallet, merchant, and category references in order with backend-owned constraints', async () => {
+  it('resolves wallet, merchant, and category references using backend-owned constraints', async () => {
     const { service, entityResolution, financialDrafts } = setup();
 
     const result = await service.execute('u1', 'corr-wallet', {
@@ -277,7 +277,8 @@ describe('Assistant application lifecycle', () => {
       merchantId: expect.anything(),
       merchantMappingId: expect.anything(),
     }));
-    expect(entityResolution.resolve).toHaveBeenNthCalledWith(2, {
+    expect(entityResolution.resolve).toHaveBeenCalledTimes(3);
+    expect(entityResolution.resolve).toHaveBeenCalledWith({
       authenticatedUserId: 'u1',
       reference: {
         entityType: 'merchant',
@@ -289,7 +290,7 @@ describe('Assistant application lifecycle', () => {
         ownerScoped: true,
       },
     });
-    expect(entityResolution.resolve).toHaveBeenNthCalledWith(3, {
+    expect(entityResolution.resolve).toHaveBeenCalledWith({
       authenticatedUserId: 'u1',
       reference: {
         entityType: 'category',

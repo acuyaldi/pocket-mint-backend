@@ -3,7 +3,6 @@ import type { TelegramClient, TelegramInlineKeyboard } from '../../telegram/clie
 import { logEvent } from '../../utils/logger';
 import { claimOutboundDeliveries, type ClaimedDelivery } from './claim';
 import { decideRetry } from './retry';
-import { cleanupChannelRecords } from '../retention';
 import type { ChannelWorkerConfig } from '../workerConfig';
 
 export interface OutboundWorkerDeps {
@@ -16,13 +15,24 @@ export interface OutboundWorkerDeps {
 /** Telegram's own 429 retry_after (client.ts already honors it inline once); this is the outer, durable retry schedule. */
 const OUTER_BACKOFF = { baseMs: 2000, maxMs: 5 * 60_000 };
 
+async function sendResult(client: TelegramClient, delivery: ClaimedDelivery) {
+  const markup = (delivery.replyMarkup ?? undefined) as TelegramInlineKeyboard | undefined;
+  if (delivery.targetMessageId) {
+    const edited = await client.editMessageText(delivery.destinationChatId, delivery.targetMessageId, delivery.renderedText, markup);
+    if (edited.ok) return { ok: true as const, messageId: delivery.targetMessageId };
+    if (edited.category !== 'provider_invalid_response') return edited;
+    // A deleted processing notice does not prevent delivery of the result.
+  }
+  return markup
+    ? client.sendMessage(delivery.destinationChatId, delivery.renderedText, markup)
+    : client.sendMessage(delivery.destinationChatId, delivery.renderedText);
+}
+
 /** Exported for direct unit testing — pollOnce composes this with the raw-SQL claim step. */
 export async function processDelivery(deps: OutboundWorkerDeps, delivery: ClaimedDelivery): Promise<void> {
   const outcome = delivery.kind === 'EDIT_REPLY_MARKUP'
     ? await deps.client.editMessageReplyMarkup(delivery.destinationChatId, delivery.targetMessageId ?? '')
-    : delivery.replyMarkup
-      ? await deps.client.sendMessage(delivery.destinationChatId, delivery.renderedText, delivery.replyMarkup as TelegramInlineKeyboard)
-      : await deps.client.sendMessage(delivery.destinationChatId, delivery.renderedText);
+    : await sendResult(deps.client, delivery);
 
   if (outcome.ok) {
     const messageId = 'messageId' in outcome ? outcome.messageId : undefined;
@@ -75,9 +85,6 @@ export function createOutboundWorker(deps: OutboundWorkerDeps) {
         logEvent('info', { event: 'channel.outbound.claimed', requestId: delivery.id, provider: 'telegram', attempt: delivery.attempt, leaseRecovered: true });
       }
       await processDelivery(deps, delivery);
-    }
-    if (deliveries.length > 0) {
-      await cleanupChannelRecords(deps.db, deps.config.retentionDays).catch(() => undefined);
     }
     return deliveries.length;
   }

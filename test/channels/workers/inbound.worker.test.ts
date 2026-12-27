@@ -120,6 +120,28 @@ describe('processJob — commands', () => {
 });
 
 describe('processJob — plain text', () => {
+  it('shows typing while text is processed and wakes outbound only after the reply is stored', async () => {
+    const runtime = { sendMessage: vi.fn().mockResolvedValue({
+      httpStatus: 200, response: { status: 'success', renderedText: 'Done', conversationId: 'conv-1', turnId: 'turn-1' },
+    }) };
+    const sendTyping = vi.fn(async (_chatId: string, _signal: AbortSignal) => ({ ok: true }));
+    const db = fakeDb();
+    const onOutboundQueued = vi.fn(() => {
+      expect(firstDelivery(db, 'job-1')?.renderedText).toBe('Done');
+    });
+    const deps = buildDeps({
+      db,
+      connections: { getActiveConnection: vi.fn().mockResolvedValue(linkedConnection), setCurrentConversation: vi.fn() } as never,
+      assistantProviderRuntime: runtime as never,
+      telegramClient: { sendTyping } as never,
+      onOutboundQueued,
+    });
+    await processJob(deps, job(), 'corr-1');
+    expect(sendTyping).toHaveBeenCalledExactlyOnceWith('chat-1', expect.any(AbortSignal));
+    expect(sendTyping.mock.invocationCallOrder[0]).toBeLessThan(runtime.sendMessage.mock.invocationCallOrder[0]);
+    expect(sendTyping.mock.calls[0][1].aborted).toBe(true);
+    expect(onOutboundQueued).toHaveBeenCalledTimes(1);
+  });
   it('replies not-linked and succeeds without ever touching the Assistant when unlinked', async () => {
     const runtime = { sendMessage: vi.fn() };
     const deps = buildDeps({ assistantProviderRuntime: runtime as never });

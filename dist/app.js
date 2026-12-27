@@ -7,6 +7,7 @@ const express_1 = __importDefault(require("express"));
 const helmet_1 = __importDefault(require("helmet"));
 const morgan_1 = __importDefault(require("morgan"));
 const routes_1 = require("./routes");
+const telegramRoutes_1 = require("./routes/telegramRoutes");
 const error_middleware_1 = require("./middlewares/error.middleware");
 const config_1 = require("./config");
 const rateLimit_1 = require("./middleware/rateLimit");
@@ -32,6 +33,8 @@ app.use((0, morgan_1.default)('dev'));
 if (config_1.rateLimitConfig.enabled) {
     app.use('/api', rateLimit_1.generalLimiter);
 }
+// Authenticate Telegram before invoking any JSON or form parser.
+app.use('/api/v1/telegram', telegramRoutes_1.telegramRouter);
 app.use(express_1.default.json());
 app.use(express_1.default.urlencoded({ extended: true }));
 // --------------- Routes ---------------

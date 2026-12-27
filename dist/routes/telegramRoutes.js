@@ -10,7 +10,6 @@ exports.telegramRouter = telegramRouter;
 // Pocket Mint bearer token, so this route deliberately has no requireUser.
 // CORS is a non-issue (server-to-server, no Origin header). Ownership is
 // established downstream via the linked ChannelConnection, never via a
-// client-supplied user id. Body parsing (100kb default) already happened in
-// the global express.json() (app.ts) before this router runs.
-telegramRouter.post('/webhook', rateLimit_1.telegramWebhookLimiter, telegram_controller_1.verifyTelegramWebhookSecret, telegram_controller_1.telegramWebhook);
+// client-supplied user id.
+telegramRouter.post('/webhook', rateLimit_1.telegramWebhookLimiter, telegram_controller_1.verifyTelegramWebhookSecret, (0, express_1.json)(), telegram_controller_1.telegramWebhook);
 //# sourceMappingURL=telegramRoutes.js.map

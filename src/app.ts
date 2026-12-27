@@ -3,6 +3,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 
 import { router as apiRouter } from './routes';
+import { telegramRouter } from './routes/telegramRoutes';
 import { errorHandler } from './middlewares/error.middleware';
 import { trustProxy, rateLimitConfig } from './config';
 import { generalLimiter } from './middleware/rateLimit';
@@ -33,6 +34,9 @@ app.use(morgan('dev'));
 if (rateLimitConfig.enabled) {
   app.use('/api', generalLimiter);
 }
+
+// Authenticate Telegram before invoking any JSON or form parser.
+app.use('/api/v1/telegram', telegramRouter);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));

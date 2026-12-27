@@ -6,8 +6,8 @@ export declare function verifyTelegramWebhookSecret(req: Request, res: Response,
  * invokes the Assistant or Telegram delivery in the request path (see
  * docs/product/decisions/015). `telegramService.handleUpdate` is awaited only
  * long enough to durably accept the update (bounded DB writes); the inbound/
- * outbound workers do the rest independently of webhook latency. Always
- * returns 200 for a handled update, including unsupported/duplicate ones —
- * only the secret check above can 401.
+ * outbound workers do the rest independently of webhook latency. Handled
+ * updates, including unsupported/duplicate ones, return 200. Failed durable
+ * acceptance returns 503 so Telegram can retry.
  */
 export declare function telegramWebhook(req: Request, res: Response): Promise<void>;

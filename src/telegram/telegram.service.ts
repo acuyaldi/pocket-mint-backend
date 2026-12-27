@@ -9,6 +9,7 @@ export interface TelegramServiceDeps {
   readonly db: PrismaClient;
   readonly connections: ChannelConnectionService;
   readonly client: TelegramClient;
+  readonly onInboundAccepted?: () => void;
 }
 
 /**
@@ -37,9 +38,11 @@ export function createTelegramService(deps: TelegramServiceDeps) {
 
     const connection = await deps.connections.getActiveConnection('TELEGRAM', envelope.externalSenderId);
     const isNew = await createInboundJob(deps.db, connection?.id ?? null, envelope);
+    if (isNew) deps.onInboundAccepted?.();
 
     if (envelope.kind === 'CALLBACK' && envelope.callbackQueryId) {
-      const acknowledged = await deps.client.answerCallbackQuery(envelope.callbackQueryId).catch(() => ({ ok: false as const, category: 'provider_unavailable' as const }));
+      const acknowledged = await deps.client.answerCallbackQuery(envelope.callbackQueryId)
+        .catch(() => ({ ok: false as const, category: 'provider_unavailable' as const }));
       logEvent(acknowledged.ok ? 'info' : 'warn', {
         event: 'channel.telegram.callback_acknowledged',
         requestId: correlationId,

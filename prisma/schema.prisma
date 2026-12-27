@@ -190,6 +190,11 @@ model AssistantMessage {
   @@map("assistant_messages")
 }
 
+enum ChannelDraftEditField {
+  AMOUNT
+  WALLET
+}
+
 model AssistantFinancialDraft {
   id                     String                        @id @default(cuid())
   userId                 String                        @map("user_id")
@@ -199,6 +204,9 @@ model AssistantFinancialDraft {
   status                 AssistantFinancialDraftStatus @default(PENDING_CONFIRMATION)
   operation              String
   transactionType        TransactionType               @map("transaction_type")
+  revision               Int                           @default(0)
+  channelEditField       ChannelDraftEditField?        @map("channel_edit_field")
+  channelEditConnectionId String?                     @map("channel_edit_connection_id")
   amount                 Decimal                       @db.Decimal(15, 2)
   walletId               String                        @map("wallet_id")
   // Destination wallet for a TRANSFER draft. Null for INCOME/EXPENSE drafts.
@@ -992,6 +1000,10 @@ enum ChannelCallbackInteractionType {
   CLARIFICATION_CANCEL
   DRAFT_CONFIRM
   DRAFT_CANCEL
+  DRAFT_EDIT_AMOUNT
+  DRAFT_EDIT_WALLET
+  DRAFT_SELECT_WALLET
+  DRAFT_RESUME_REVIEW
 }
 
 enum ChannelCallbackTokenStatus {
@@ -1018,6 +1030,7 @@ model ChannelCallbackToken {
   clarificationRequestId String?                        @map("clarification_request_id")
   clarificationOptionId  String?                        @map("clarification_option_id")
   financialDraftId       String?                        @map("financial_draft_id")
+  draftRevision          Int?                           @map("draft_revision")
   // Server-side-only material needed to invoke the authoritative service
   // (currently: the raw ClarificationOption token for CLARIFICATION_SELECT).
   // Never returned to Telegram — callback_data carries only this token's own

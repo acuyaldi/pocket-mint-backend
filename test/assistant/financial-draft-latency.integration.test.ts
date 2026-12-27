@@ -98,7 +98,7 @@ describe.skipIf(!url)('Assistant draft confirm under pooler latency (disposable 
   it('commits a confirm whose round-trips exceed the 5s Prisma default but fit the confirm timeout', async () => {
     const { user, wallet, category } = await fixture('latency-ok'); const server = app();
     const draftId = await pendingDraft(server, user.id, wallet.id, category.id);
-    Object.assign(latency, { perQueryMs: 350, log: [] });
+    Object.assign(latency, { perQueryMs: 400, log: [] });
     const started = Date.now();
     const res = await confirm(server, user.id, draftId, 'latency-ok-key');
     const elapsed = Date.now() - started;
@@ -112,7 +112,7 @@ describe.skipIf(!url)('Assistant draft confirm under pooler latency (disposable 
     // Round-trip budget for the EXPENSE happy path, BEGIN … COMMIT inclusive
     // (was 22 before the RUNNING→SUCCEEDED, idempotency and include trims).
     // Raise only on purpose: each one costs a pooler RTT inside the lock.
-    expect(statements.length).toBeLessThanOrEqual(16);
+    expect(statements.length).toBeLessThanOrEqual(14);
     expect((await resources!.prisma.wallet.findUniqueOrThrow({ where: { id: wallet.id } })).balance.toString()).toBe('87500');
     expect(await resources!.prisma.transaction.count({ where: { userId: user.id } })).toBe(1);
   }, 30_000);

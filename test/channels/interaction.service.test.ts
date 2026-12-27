@@ -74,6 +74,10 @@ function fakeDb(opts: { connection?: Partial<ConnectionRow> } = {}) {
         tokens.set(id, row);
         return row;
       },
+      async createMany({ data }: { data: Partial<TokenRow>[] }) {
+        for (const row of data) await this.create({ data: row });
+        return { count: data.length };
+      },
       // Returns a shallow copy — a real Prisma read is a snapshot, not a live
       // reference, so a later updateMany() must not retroactively mutate an
       // already-returned row (this bit us with actionSecret before the fix).
@@ -172,9 +176,13 @@ describe('interaction.service — processCallback (security resolution)', () => 
     const { token } = await createCallbackToken(db, { connectionId: 'conn-1', conversationId: 'conv-1', interactionType: 'DRAFT_CONFIRM', financialDraftId: 'draft-1' });
     const result = await processCallback({ db, providerRuntime }, job({ text: token }), 'corr-1');
     expect(providerRuntime.confirmDraft).toHaveBeenCalledTimes(1);
-    expect(providerRuntime.confirmDraft).toHaveBeenCalledWith('user-1', 'draft-1', expect.any(String), 'corr-1');
-    expect(result.terminalStatus).toBe('committed');
-    expect(result.clearOriginalKeyboard).toBe(true);
+    expect(providerRuntime.confirmDraft).toHaveBeenCalledWith('user-1', 'draft-1', expect.any(String), 'corr-1', 0);
+    expect(result).toMatchObject({
+      terminalStatus: 'committed',
+      replyText: 'Confirmed.',
+      clearOriginalKeyboard: true,
+      turnId: 'turn-1',
+    });
   });
 
   it('a second callback press on the same token after the first already won does not call the action again (cross-job race gate)', async () => {

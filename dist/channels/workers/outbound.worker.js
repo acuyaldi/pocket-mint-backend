@@ -5,16 +5,27 @@ exports.createOutboundWorker = createOutboundWorker;
 const logger_1 = require("../../utils/logger");
 const claim_1 = require("./claim");
 const retry_1 = require("./retry");
-const retention_1 = require("../retention");
 /** Telegram's own 429 retry_after (client.ts already honors it inline once); this is the outer, durable retry schedule. */
 const OUTER_BACKOFF = { baseMs: 2000, maxMs: 5 * 60000 };
+async function sendResult(client, delivery) {
+    const markup = (delivery.replyMarkup ?? undefined);
+    if (delivery.targetMessageId) {
+        const edited = await client.editMessageText(delivery.destinationChatId, delivery.targetMessageId, delivery.renderedText, markup);
+        if (edited.ok)
+            return { ok: true, messageId: delivery.targetMessageId };
+        if (edited.category !== 'provider_invalid_response')
+            return edited;
+        // A deleted processing notice does not prevent delivery of the result.
+    }
+    return markup
+        ? client.sendMessage(delivery.destinationChatId, delivery.renderedText, markup)
+        : client.sendMessage(delivery.destinationChatId, delivery.renderedText);
+}
 /** Exported for direct unit testing — pollOnce composes this with the raw-SQL claim step. */
 async function processDelivery(deps, delivery) {
     const outcome = delivery.kind === 'EDIT_REPLY_MARKUP'
         ? await deps.client.editMessageReplyMarkup(delivery.destinationChatId, delivery.targetMessageId ?? '')
-        : delivery.replyMarkup
-            ? await deps.client.sendMessage(delivery.destinationChatId, delivery.renderedText, delivery.replyMarkup)
-            : await deps.client.sendMessage(delivery.destinationChatId, delivery.renderedText);
+        : await sendResult(deps.client, delivery);
     if (outcome.ok) {
         const messageId = 'messageId' in outcome ? outcome.messageId : undefined;
         await deps.db.channelOutboundDelivery.update({
@@ -64,9 +75,6 @@ function createOutboundWorker(deps) {
                 (0, logger_1.logEvent)('info', { event: 'channel.outbound.claimed', requestId: delivery.id, provider: 'telegram', attempt: delivery.attempt, leaseRecovered: true });
             }
             await processDelivery(deps, delivery);
-        }
-        if (deliveries.length > 0) {
-            await (0, retention_1.cleanupChannelRecords)(deps.db, deps.config.retentionDays).catch(() => undefined);
         }
         return deliveries.length;
     }

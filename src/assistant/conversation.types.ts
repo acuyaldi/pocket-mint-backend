@@ -8,6 +8,7 @@ export interface BeginTurnInput {
   locale: string;
   content: string;
   source: AssistantMessageSource;
+  status?: 'RUNNING';
 }
 
 export interface BeginTurnResult { conversationId: string; turnId: string }

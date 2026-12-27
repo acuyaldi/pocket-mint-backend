@@ -1,6 +1,6 @@
 import prisma from '../lib/prisma';
 import { telegramConfig } from '../config';
-import { channelConnectionService } from '../channels/bootstrap';
+import { channelConnectionService, channelInboundWakeSignal } from '../channels/bootstrap';
 import { createTelegramService } from './telegram.service';
 import { createTelegramClient } from './client';
 
@@ -9,6 +9,7 @@ export const telegramService = telegramConfig.enabled
   ? createTelegramService({
     db: prisma,
     connections: channelConnectionService,
+    onInboundAccepted: () => channelInboundWakeSignal.wake(),
     client: createTelegramClient({ botToken: telegramConfig.botToken! }),
   })
   : undefined;

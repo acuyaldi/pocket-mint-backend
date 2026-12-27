@@ -248,15 +248,23 @@ export function createClarificationService(db: PrismaClient) {
     // terminal error rather than being indistinguishable from "not found".
     // The fields read here (options, trustedContext, entityType, parentId)
     // are immutable after creation, so they stay valid through the claim below.
-    const request = await db.clarificationRequest.findFirst({
-      where: {
-        conversationId: input.conversationId,
-        userId: input.userId,
-        ...(input.clarificationId ? { id: input.clarificationId } : {}),
-      },
-      include: { options: true },
-      orderBy: { createdAt: 'desc' },
-    });
+    const [request] = await db.$queryRaw<{
+      id: string; status: string; terminalCode: string | null; entityType: string;
+      trustedContext: Prisma.JsonValue; parentId: string | null; expiresAt: Date; dbTime: string;
+      candidateId: string | null; displayLabel: string | null;
+    }[]>(Prisma.sql`
+      SELECT r.id, r.status::text AS status, r.terminal_code AS "terminalCode",
+        r.entity_type AS "entityType", r.trusted_context AS "trustedContext",
+        r.parent_id AS "parentId", r.expires_at AS "expiresAt",
+        to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "dbTime",
+        o.candidate_id AS "candidateId", o.display_label AS "displayLabel"
+      FROM clarification_requests r
+      LEFT JOIN clarification_options o ON o.request_id = r.id AND o.token_digest = ${tokenDigest}
+      WHERE r.conversation_id = ${input.conversationId} AND r.user_id = ${input.userId}
+        ${input.clarificationId ? Prisma.sql`AND r.id = ${input.clarificationId}` : Prisma.empty}
+      ORDER BY r.created_at DESC
+      LIMIT 1
+    `);
 
     if (!request) {
       throw AssistantError.clarificationNotFound();
@@ -268,9 +276,9 @@ export function createClarificationService(db: PrismaClient) {
     }
 
     // Lifecycle (expiry) is resolved from database time BEFORE the token is
-    // ever matched against stored digests — an expired request never reveals
-    // whether the supplied token would otherwise have been valid.
-    const now = await dbNow(db);
+    // ever checked — an expired request never reveals whether the supplied
+    // token would otherwise have been valid.
+    const now = new Date(request.dbTime);
     if (effectiveClarificationStatus(request, now).status !== 'PENDING') {
       // Must commit even though the caller receives an error — runs outside
       // (not nested inside) the claim below, same as the other terminalizations.
@@ -286,8 +294,7 @@ export function createClarificationService(db: PrismaClient) {
       await terminalizeOrReportActual(db, request.id, 'continuation_invalid', () => AssistantError.clarificationContinuationInvalid());
     }
 
-    const matched = request.options.find((o) => o.tokenDigest === tokenDigest);
-    if (!matched) {
+    if (request.candidateId === null || request.displayLabel === null) {
       throw AssistantError.clarificationInvalidOption();
     }
 
@@ -312,8 +319,8 @@ export function createClarificationService(db: PrismaClient) {
       clarificationId: request.id,
       entityType: request.entityType as EntityType,
       status: 'CONSUMED' as const,
-      selectedCandidateId: matched.candidateId,
-      selectedDisplayLabel: matched.displayLabel,
+      selectedCandidateId: request.candidateId,
+      selectedDisplayLabel: request.displayLabel,
       trustedContext,
       previousTrustedContext: trustedContext,
       ...(request.parentId ? { parentId: request.parentId } : {}),

@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.recoverSingleExplicitIndonesianAmount = void 0;
 exports.createAssistantProviderRuntime = createAssistantProviderRuntime;
 const provider_capability_1 = require("./provider-capability");
 const provider_prompt_1 = require("./provider-prompt");
@@ -12,6 +13,8 @@ const errorCategory_1 = require("../utils/errorCategory");
 const rupiah_amount_recovery_1 = require("./rupiah-amount-recovery");
 const transaction_type_recovery_1 = require("./transaction-type-recovery");
 const capture_events_1 = require("./capture-events");
+var rupiah_amount_recovery_2 = require("./rupiah-amount-recovery");
+Object.defineProperty(exports, "recoverSingleExplicitIndonesianAmount", { enumerable: true, get: function () { return rupiah_amount_recovery_2.recoverSingleExplicitIndonesianAmount; } });
 function modelInputBytes(request) {
     return Buffer.byteLength(JSON.stringify({
         systemInstruction: request.systemInstruction,
@@ -20,6 +23,23 @@ function modelInputBytes(request) {
 }
 function normalizeProviderError(error) {
     return error instanceof provider_types_1.AssistantProviderError ? error : provider_types_1.AssistantProviderError.unavailable();
+}
+// Only handle complete, unambiguous salary or bonus statements. Other wording is
+// still interpreted by the provider, particularly dates and multiple entries.
+const INCOME_DEPOSIT = /^(?:(?:tolong\s+)?catat\s+)?(?:(?:baru\s+)?(?:masuk|terima|dapat|dapet)\s+(?<received>gaji|bonus)|(?<credited>gaji|bonus)\s+masuk)(?:\s+sebesar)?\s+(?<amount>(?:rp\s*)?\d[\d.,]*(?:\s*(?:rb|ribu|jt|juta|k))?)\s+(?:ke|di)\s+(?<wallet>[\p{L}\p{M}\d][\p{L}\p{M}\d ()-]{0,63})[.!]?$/iu;
+const EXTRA_INCOME_INSTRUCTIONS = /\b(?:belum|bukan|tanggal|tgl|kemarin|besok|hari|bulan|tahun|dan|atau|tapi|untuk|buat|catat|catatan|sebagian|sisanya|lagi|juga|sekalian|kalau|jika)\b/iu;
+function explicitIncomeDeposit(message) {
+    const fields = INCOME_DEPOSIT.exec(message.normalize('NFKC'))?.groups;
+    if (!fields)
+        return undefined;
+    const walletReference = fields.wallet.trim();
+    if (EXTRA_INCOME_INSTRUCTIONS.test(walletReference))
+        return undefined;
+    const amount = (0, rupiah_amount_recovery_1.recoverSingleExplicitIndonesianAmount)(fields.amount);
+    if (amount === null)
+        return undefined;
+    const description = (fields.received ?? fields.credited).toLowerCase() === 'bonus' ? 'Bonus' : 'Gaji';
+    return { type: 'INCOME', amount, walletReference, description, categoryReference: description };
 }
 function recoverMissingTransactionFields(output, message) {
     if (typeof output !== 'object' || output === null || Array.isArray(output))
@@ -127,6 +147,13 @@ function createAssistantProviderRuntime(deps) {
             throw errors_1.AssistantError.invalidRequest('message is required');
         (0, persistence_1.assertAssistantMessageLength)(message);
         const locale = input.locale?.trim() || 'id-ID';
+        const income = explicitIncomeDeposit(message);
+        if (income && deps.toolRegistry.get('transaction.create')) {
+            (0, logger_1.logEvent)('info', { event: 'assistant.income.draft_requested', requestId: correlationId });
+            return deps.application.execute(userId, correlationId, {
+                conversationId: input.conversationId, message, intent: 'transaction.create', arguments: income, locale,
+            });
+        }
         const conversationId = await deps.conversations.establishConversation(userId, input.conversationId, locale);
         const context = await deps.application.prepareProviderExecution({ userId, conversationId, currentRequest: message });
         const abortController = new AbortController();
@@ -270,15 +297,21 @@ function createAssistantProviderRuntime(deps) {
     function cancelClarification(userId, correlationId, clarificationId, conversationId) {
         return deps.application.cancelClarification(userId, correlationId, clarificationId, conversationId);
     }
-    function confirmDraft(userId, draftId, idempotencyKey, correlationId) {
-        return deps.financialDrafts.confirm(userId, draftId, idempotencyKey, correlationId);
+    function confirmDraft(userId, draftId, idempotencyKey, correlationId, revision = 0) {
+        return deps.financialDrafts.confirm(userId, draftId, idempotencyKey, correlationId, undefined, revision);
     }
-    function cancelDraft(userId, draftId, correlationId) {
-        return deps.financialDrafts.cancel(userId, draftId, correlationId);
+    function cancelDraft(userId, draftId, correlationId, revision = 0) {
+        return deps.financialDrafts.cancel(userId, draftId, correlationId, revision);
+    }
+    function findTelegramDraftEdit(...args) {
+        return deps.financialDrafts.telegramEditor.pending(...args);
+    }
+    function editTelegramDraft(...args) {
+        return deps.financialDrafts.telegramEditor.edit(...args);
     }
     function getAssistantState(userId, conversationId) {
         return deps.application.getAssistantState(userId, conversationId);
     }
-    return { sendMessage, selectClarification, cancelClarification, confirmDraft, cancelDraft, getAssistantState };
+    return { sendMessage, selectClarification, cancelClarification, confirmDraft, cancelDraft, getAssistantState, findTelegramDraftEdit, editTelegramDraft };
 }
 //# sourceMappingURL=provider-runtime.js.map

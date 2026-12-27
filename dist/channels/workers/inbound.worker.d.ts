@@ -1,14 +1,17 @@
 import { type PrismaClient } from '../../generated/prisma/client';
 import type { ChannelConnectionService } from '../connection.service';
 import type { ChannelLinkTokenService } from '../linkToken.service';
-import type { AssistantProviderRuntime } from '../../assistant/provider-runtime';
+import { type AssistantProviderRuntime } from '../../assistant/provider-runtime';
 import { type ClaimedInboundJob } from './claim';
 import type { ChannelWorkerConfig } from '../workerConfig';
+import type { TelegramClient } from '../../telegram/client';
 export interface InboundWorkerDeps {
     readonly db: PrismaClient;
     readonly connections: ChannelConnectionService;
     readonly linkTokens: ChannelLinkTokenService;
     readonly assistantProviderRuntime?: AssistantProviderRuntime;
+    readonly telegramClient?: TelegramClient;
+    readonly onOutboundQueued?: () => void;
     readonly config: ChannelWorkerConfig;
     readonly owner: string;
 }

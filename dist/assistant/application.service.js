@@ -56,7 +56,7 @@ function createAssistantApplicationService(deps) {
             return { kind: 'not_found', entityType, normalizedReference: referenceText };
         }
         const constraints = entityType === 'wallet'
-            ? entity_resolution_1.WALLET_TRANSACTION_CREATE_CONSTRAINTS
+            ? (transactionType === 'INCOME' ? entity_resolution_1.WALLET_INCOME_CONSTRAINTS : entity_resolution_1.WALLET_TRANSACTION_CREATE_CONSTRAINTS)
             : entityType === 'merchant'
                 ? entity_resolution_1.MERCHANT_TRANSACTION_CREATE_CONSTRAINTS
                 : (0, entity_resolution_1.categoryConstraintsForType)(transactionType ?? 'EXPENSE');
@@ -70,6 +70,17 @@ function createAssistantApplicationService(deps) {
             trustedConstraints: constraints,
             ...(transaction ? { transaction } : {}),
         });
+    }
+    // Start an independent read now, but surface its failure only if the
+    // earlier wallet/merchant result does not already end this turn.
+    function startEntityLookup(lookup) {
+        const result = lookup.then(value => ({ ok: true, value }), error => ({ ok: false, error }));
+        return async () => {
+            const settled = await result;
+            if (!settled.ok)
+                throw settled.error;
+            return settled.value;
+        };
     }
     // ---- Clarification creation helper ---------------------------------------
     async function createEntityClarification(params) {
@@ -174,8 +185,10 @@ function createAssistantApplicationService(deps) {
             return { httpStatus: operational.statusCode, response: { status: 'rejected', code: operational.code, message: safeMessage, correlationId, ...turn } };
         }
         const fallback = request.intent === 'transaction.create' ? 'Siapkan draft transaksi untuk konfirmasi.' : (0, persistence_1.monthlySummaryFallback)(validatedInput);
-        const turn = await deps.conversations.beginTurn({ userId, conversationId: request.conversationId, correlationId, intent: request.intent, locale, content: provided ?? fallback, source: provided ? 'USER_PROVIDED' : 'CANONICAL_FALLBACK' });
-        await deps.conversations.markTurnRunning(turn.turnId);
+        const turn = await deps.conversations.beginTurn({
+            userId, conversationId: request.conversationId, correlationId, intent: request.intent, locale,
+            content: provided ?? fallback, source: provided ? 'USER_PROVIDED' : 'CANONICAL_FALLBACK', status: 'RUNNING',
+        });
         const contract = deps.toolRegistry.get(resolved.toolId);
         const policy = (0, policy_1.evaluatePolicy)(contract);
         const redactedInput = request.intent === 'transaction.create' ? { operation: 'transaction.create' } : (0, persistence_1.monthlySummaryInputForAudit)(validatedInput);
@@ -193,13 +206,22 @@ function createAssistantApplicationService(deps) {
         if (transactionInput.type === 'TRANSFER') {
             return executeTransferCreate(userId, correlationId, turn, executionId, startedAt, transactionInput);
         }
-        // Step 1: Resolve wallet
+        // The reads are independent. Preserve the user-facing order for questions.
+        const explicitMerchantRef = transactionInput.merchantReference;
+        const merchantRef = explicitMerchantRef ?? (deps.entityResolution ? transactionInput.description : undefined) ?? '';
+        const categoryRef = transactionInput.categoryReference;
+        const merchantLookup = merchantRef && deps.entityResolution
+            ? startEntityLookup(resolveEntity(userId, 'merchant', merchantRef))
+            : undefined;
+        const categoryLookup = categoryRef
+            ? startEntityLookup(resolveEntity(userId, 'category', categoryRef, transactionInput.type))
+            : undefined;
         const hasWalletRef = 'walletReference' in transactionInput;
         let walletData;
         let lastClarificationId;
         if (hasWalletRef) {
             const ref = transactionInput.walletReference;
-            const walletResult = await resolveEntity(userId, 'wallet', ref);
+            const walletResult = await resolveEntity(userId, 'wallet', ref, transactionInput.type);
             if (walletResult.kind === 'ambiguous') {
                 const canonical = buildCanonicalContext(transactionInput);
                 const projection = await createEntityClarification({
@@ -240,13 +262,9 @@ function createAssistantApplicationService(deps) {
             walletData = { internalId: walletResult.entity.internalId, displayLabel: walletResult.displayLabel };
         }
         // Step 2: Resolve merchant (from merchantReference, or description)
-        const explicitMerchantRef = transactionInput.merchantReference;
-        const merchantRef = explicitMerchantRef
-            ?? (deps.entityResolution ? transactionInput.description : undefined)
-            ?? '';
         let merchantData;
-        if (merchantRef && deps.entityResolution) {
-            const merchantResult = await resolveEntity(userId, 'merchant', merchantRef);
+        if (merchantLookup) {
+            const merchantResult = await merchantLookup();
             // Only a merchant the user actually named is worth a question. Ambiguity in
             // a merchant guessed from the description is dropped — the merchant is
             // display metadata, not a reason to interrupt the draft.
@@ -288,10 +306,9 @@ function createAssistantApplicationService(deps) {
             // not_found: continue with free-form merchant (no clarification)
         }
         // Step 3: Resolve category (from categoryReference if present)
-        const categoryRef = transactionInput.categoryReference;
         let categoryData;
-        if (categoryRef) {
-            const categoryResult = await resolveEntity(userId, 'category', categoryRef, transactionInput.type);
+        if (categoryLookup) {
+            const categoryResult = await categoryLookup();
             if (categoryResult.kind === 'ambiguous') {
                 const canonical = buildCanonicalContext(transactionInput, walletData, merchantData);
                 const projection = await createEntityClarification({
@@ -593,8 +610,8 @@ function createAssistantApplicationService(deps) {
             locale,
             content: 'Pilih opsi klarifikasi.',
             source: 'USER_PROVIDED',
+            status: 'RUNNING',
         });
-        await deps.conversations.markTurnRunning(turn.turnId);
         const executionId = await deps.conversations.beginToolExecution({
             ...turn, correlationId, toolId: 'clarification.select',
             capability: 'transaction.create', riskLevel: 'HIGH',

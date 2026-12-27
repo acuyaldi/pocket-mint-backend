@@ -10,7 +10,7 @@
 // ============================================================
 
 import { createHash, randomBytes } from 'node:crypto';
-import type { PrismaClient } from '../generated/prisma/client';
+import type { Prisma, PrismaClient } from '../generated/prisma/client';
 
 const TOKEN_PREFIX = 'cbk_';
 const TOKEN_BYTES = 24;
@@ -20,7 +20,11 @@ export type ChannelCallbackInteractionType =
   | 'CLARIFICATION_SELECT'
   | 'CLARIFICATION_CANCEL'
   | 'DRAFT_CONFIRM'
-  | 'DRAFT_CANCEL';
+  | 'DRAFT_CANCEL'
+  | 'DRAFT_EDIT_AMOUNT'
+  | 'DRAFT_EDIT_WALLET'
+  | 'DRAFT_SELECT_WALLET'
+  | 'DRAFT_RESUME_REVIEW';
 
 export interface CreateCallbackTokenInput {
   readonly connectionId: string;
@@ -29,6 +33,7 @@ export interface CreateCallbackTokenInput {
   readonly clarificationRequestId?: string;
   readonly clarificationOptionId?: string;
   readonly financialDraftId?: string;
+  readonly draftRevision?: number;
   /** Server-side-only; never returned alongside the plaintext token. */
   readonly actionSecret?: string;
 }
@@ -41,27 +46,42 @@ function generateCallbackToken(): string {
   return TOKEN_PREFIX + randomBytes(TOKEN_BYTES).toString('base64url');
 }
 
-/** Creates a token row and returns its plaintext once — the only value that ever goes into Telegram callback_data. */
+function callbackTokenData(input: CreateCallbackTokenInput, token: string, expiresAt: Date): Prisma.ChannelCallbackTokenCreateManyInput {
+  return {
+    provider: 'TELEGRAM',
+    tokenDigest: digestCallbackToken(token),
+    connectionId: input.connectionId,
+    conversationId: input.conversationId,
+    interactionType: input.interactionType,
+    clarificationRequestId: input.clarificationRequestId ?? null,
+    clarificationOptionId: input.clarificationOptionId ?? null,
+    financialDraftId: input.financialDraftId ?? null,
+    draftRevision: input.draftRevision ?? null,
+    actionSecret: input.actionSecret ?? null,
+    expiresAt,
+  };
+}
+
+/** Creates a token row and returns its plaintext once for Telegram callback_data. */
 export async function createCallbackToken(
   db: PrismaClient,
   input: CreateCallbackTokenInput,
 ): Promise<{ id: string; token: string }> {
   const token = generateCallbackToken();
-  const row = await db.channelCallbackToken.create({
-    data: {
-      provider: 'TELEGRAM',
-      tokenDigest: digestCallbackToken(token),
-      connectionId: input.connectionId,
-      conversationId: input.conversationId,
-      interactionType: input.interactionType,
-      clarificationRequestId: input.clarificationRequestId ?? null,
-      clarificationOptionId: input.clarificationOptionId ?? null,
-      financialDraftId: input.financialDraftId ?? null,
-      actionSecret: input.actionSecret ?? null,
-      expiresAt: new Date(Date.now() + CALLBACK_TOKEN_TTL_MS),
-    },
-  });
+  const data = callbackTokenData(input, token, new Date(Date.now() + CALLBACK_TOKEN_TTL_MS));
+  const row = await db.channelCallbackToken.create({ data });
   return { id: row.id, token };
+}
+
+/** Persist a whole keyboard atomically, returning opaque handles in input order. */
+export async function createCallbackTokens(db: PrismaClient, inputs: readonly CreateCallbackTokenInput[]): Promise<string[]> {
+  const expiresAt = new Date(Date.now() + CALLBACK_TOKEN_TTL_MS);
+  const rows = inputs.map(input => {
+    const token = generateCallbackToken();
+    return { token, data: callbackTokenData(input, token, expiresAt) };
+  });
+  await db.channelCallbackToken.createMany({ data: rows.map(row => row.data) });
+  return rows.map(row => row.token);
 }
 
 /** Digest lookup only — the raw callback_data handle is never trusted as anything but a lookup key. */

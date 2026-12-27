@@ -1,5 +1,6 @@
 import { Prisma } from '../generated/prisma/client';
 export declare function classifyWalletForNetWorth(type: string): 'ASSET' | 'DEBT';
+export declare const ASSET_WALLET_TYPES: readonly ("CASH" | "BANK" | "E_WALLET" | "CREDIT_CARD" | "PAYLATER" | "LOAN")[];
 export interface WalletInput {
     type: string;
     balance: Prisma.Decimal;

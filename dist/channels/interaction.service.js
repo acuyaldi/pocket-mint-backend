@@ -11,6 +11,7 @@
 // docs/product/decisions/016 and test/channels/telegramAdapterBoundary.test.ts.
 // ============================================================
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.renderEditedDraft = renderEditedDraft;
 exports.renderApplicationResult = renderApplicationResult;
 exports.processCallback = processCallback;
 const errors_1 = require("../assistant/errors");
@@ -45,7 +46,10 @@ function mapAssistantErrorToStatus(error) {
         case 'ASSISTANT_CLARIFICATION_STALE': return 'stale';
         case 'ASSISTANT_CLARIFICATION_NOT_FOUND': return 'not_found';
         case 'ASSISTANT_CLARIFICATION_INVALID_OPTION': return 'not_found';
-        case 'ASSISTANT_DRAFT_CONFLICT': return error.detail === 'EXPIRED' ? 'expired' : 'conflict';
+        case 'ASSISTANT_DRAFT_CONFLICT':
+            if (error.detail === 'STALE_REVISION')
+                return 'stale';
+            return error.detail === 'EXPIRED' ? 'expired' : 'conflict';
         case 'ASSISTANT_IDEMPOTENCY_CONFLICT': return 'conflict';
         case 'ASSISTANT_DRAFT_NOT_FOUND': return 'not_found';
         // Phase 38.1 — draft untouched, confirmable again from the app after restore.
@@ -55,35 +59,53 @@ function mapAssistantErrorToStatus(error) {
 }
 /** Persists one ChannelCallbackToken per option and builds the neutral button descriptors for a fresh clarification. */
 async function buildClarificationKeyboard(db, connectionId, conversationId, projection) {
-    const buttons = [];
-    // Phase 38: TRANSFER wallet buttons name their slot so source and destination never read alike.
+    // TRANSFER wallet buttons name their slot so source and destination never read alike.
     const prefix = projection.transfer?.field === 'SOURCE_WALLET' ? 'Dari: ' : projection.transfer?.field === 'DESTINATION_WALLET' ? 'Ke: ' : '';
-    for (const option of projection.options) {
-        const created = await (0, callbackToken_service_1.createCallbackToken)(db, {
-            connectionId,
-            conversationId,
-            interactionType: 'CLARIFICATION_SELECT',
-            clarificationRequestId: projection.clarificationId,
-            actionSecret: option.token,
-        });
-        buttons.push({ label: `${prefix}${option.label}`, ...(option.discriminator ? { discriminator: option.discriminator } : {}), token: created.token });
-    }
-    const cancel = await (0, callbackToken_service_1.createCallbackToken)(db, {
-        connectionId,
-        conversationId,
-        interactionType: 'CLARIFICATION_CANCEL',
-        clarificationRequestId: projection.clarificationId,
-    });
-    buttons.push({ label: 'Cancel', token: cancel.token });
-    return buttons;
-}
-async function buildDraftKeyboard(db, connectionId, conversationId, draftId) {
-    const confirm = await (0, callbackToken_service_1.createCallbackToken)(db, { connectionId, conversationId, interactionType: 'DRAFT_CONFIRM', financialDraftId: draftId });
-    const cancel = await (0, callbackToken_service_1.createCallbackToken)(db, { connectionId, conversationId, interactionType: 'DRAFT_CANCEL', financialDraftId: draftId });
+    const scope = { connectionId, conversationId, clarificationRequestId: projection.clarificationId };
+    const tokens = await (0, callbackToken_service_1.createCallbackTokens)(db, [
+        ...projection.options.map(option => ({
+            ...scope, interactionType: 'CLARIFICATION_SELECT', actionSecret: option.token,
+        })),
+        { ...scope, interactionType: 'CLARIFICATION_CANCEL' },
+    ]);
     return [
-        { label: 'Confirm', token: confirm.token },
-        { label: 'Cancel', token: cancel.token },
+        ...projection.options.map((option, index) => ({
+            label: `${prefix}${option.label}`,
+            ...(option.discriminator ? { discriminator: option.discriminator } : {}),
+            token: tokens[index],
+        })),
+        { label: 'Cancel', token: tokens[projection.options.length] },
     ];
+}
+async function buildDraftKeyboard(db, connectionId, conversationId, draftId, revision = 0) {
+    const scope = { connectionId, conversationId, financialDraftId: draftId, draftRevision: revision };
+    const [confirm, cancel, amount, wallet] = await (0, callbackToken_service_1.createCallbackTokens)(db, [
+        { ...scope, interactionType: 'DRAFT_CONFIRM' },
+        { ...scope, interactionType: 'DRAFT_CANCEL' },
+        { ...scope, interactionType: 'DRAFT_EDIT_AMOUNT' },
+        { ...scope, interactionType: 'DRAFT_EDIT_WALLET' },
+    ]);
+    return [
+        [{ label: 'Konfirmasi', token: confirm }, { label: 'Batal', token: cancel }],
+        [{ label: 'Ubah nominal', token: amount }, { label: 'Ubah dompet', token: wallet }],
+    ];
+}
+async function renderEditedDraft(db, connectionId, conversationId, draft) {
+    if (!draft.field) {
+        const rows = await buildDraftKeyboard(db, connectionId, conversationId, draft.draftId, draft.revision);
+        return { terminalStatus: 'draft_ready', replyText: draft.text, keyboard: { rows }, clearOriginalKeyboard: true };
+    }
+    const scope = { connectionId, conversationId, financialDraftId: draft.draftId, draftRevision: draft.revision };
+    const options = draft.wallets ?? [];
+    const tokens = await (0, callbackToken_service_1.createCallbackTokens)(db, [
+        ...options.map(wallet => ({ ...scope, interactionType: 'DRAFT_SELECT_WALLET', actionSecret: wallet.id })),
+        { ...scope, interactionType: 'DRAFT_RESUME_REVIEW' },
+    ]);
+    const rows = options.map((wallet, index) => [{ label: wallet.name, discriminator: wallet.type, token: tokens[index] }]);
+    return {
+        terminalStatus: 'draft_editing', replyText: draft.text, clearOriginalKeyboard: true,
+        keyboard: { rows: [...rows, [{ label: 'Batal ubah', token: tokens[options.length] }]] },
+    };
 }
 /**
  * Interprets an AssistantApplicationResult (from a callback-driven
@@ -129,11 +151,11 @@ async function renderApplicationResult(db, connectionId, conversationId, result)
         };
     }
     if (response.status === 'success' && response.data?.draftId) {
-        const buttons = await buildDraftKeyboard(db, connectionId, conversationId, response.data.draftId);
+        const rows = await buildDraftKeyboard(db, connectionId, conversationId, response.data.draftId);
         return {
             terminalStatus: 'draft_ready',
-            replyText: response.renderedText ?? 'A transaction draft is ready for confirmation.',
-            keyboard: { rows: [buttons] },
+            replyText: response.data.renderedText ?? response.renderedText ?? 'Draft transaksi siap dikonfirmasi.',
+            keyboard: { rows },
             clearOriginalKeyboard: true,
             turnId: response.turnId,
         };
@@ -150,8 +172,8 @@ async function renderApplicationResult(db, connectionId, conversationId, result)
  * independent button presses on the same token (mirrors the Persistent
  * Clarification Engine's own PENDING->CONSUMED claim).
  */
-async function processCallback(deps, job, correlationId) {
-    const found = await (0, callbackToken_service_1.findCallbackTokenByRaw)(deps.db, job.text);
+async function processCallback(deps, job, correlationId, token, onAccepted) {
+    const found = token === undefined ? await (0, callbackToken_service_1.findCallbackTokenByRaw)(deps.db, job.text) : token;
     if (!found) {
         (0, logger_1.logEvent)('info', { event: 'channel.callback.terminal', requestId: correlationId, provider: 'telegram', terminalStatus: 'not_found' });
         return terminal('not_found');
@@ -194,6 +216,7 @@ async function processCallback(deps, job, correlationId) {
         if (interactionType === 'CLARIFICATION_SELECT') {
             if (!found.actionSecret || !found.clarificationRequestId)
                 return terminal('restart_required');
+            onAccepted?.();
             const result = await deps.providerRuntime.selectClarification(userId, correlationId, found.actionSecret, found.conversationId, found.clarificationRequestId);
             return await renderApplicationResult(deps.db, found.connectionId, found.conversationId, result);
         }
@@ -203,24 +226,45 @@ async function processCallback(deps, job, correlationId) {
             const result = await deps.providerRuntime.cancelClarification(userId, correlationId, found.clarificationRequestId, found.conversationId);
             return await renderApplicationResult(deps.db, found.connectionId, found.conversationId, result);
         }
+        let edit;
+        if (interactionType === 'DRAFT_EDIT_AMOUNT')
+            edit = { kind: 'start', field: 'AMOUNT' };
+        if (interactionType === 'DRAFT_EDIT_WALLET')
+            edit = { kind: 'start', field: 'WALLET' };
+        if (interactionType === 'DRAFT_SELECT_WALLET' && found.actionSecret)
+            edit = { kind: 'wallet', walletId: found.actionSecret };
+        if (interactionType === 'DRAFT_RESUME_REVIEW')
+            edit = { kind: 'resume' };
+        if (edit && found.financialDraftId) {
+            const draft = await deps.providerRuntime.editTelegramDraft({ userId, connectionId: found.connectionId, conversationId: found.conversationId }, found.financialDraftId, found.draftRevision ?? 0, edit);
+            return await renderEditedDraft(deps.db, found.connectionId, found.conversationId, draft);
+        }
         if (interactionType === 'DRAFT_CONFIRM') {
             if (!found.financialDraftId)
                 return terminal('restart_required');
+            onAccepted?.();
             const idempotencyKey = `channel:telegram:${found.id}`;
-            const result = await deps.providerRuntime.confirmDraft(userId, found.financialDraftId, idempotencyKey, correlationId);
-            return { terminalStatus: result.status.toLowerCase(), replyText: 'Transaction confirmed.', clearOriginalKeyboard: true };
+            const result = await deps.providerRuntime.confirmDraft(userId, found.financialDraftId, idempotencyKey, correlationId, found.draftRevision ?? 0);
+            return {
+                terminalStatus: result.status.toLowerCase(),
+                replyText: result.renderedText ?? 'Transaksi sudah tersimpan.',
+                clearOriginalKeyboard: true,
+                turnId: result.turnId,
+            };
         }
-        // DRAFT_CANCEL
-        if (!found.financialDraftId)
+        if (interactionType !== 'DRAFT_CANCEL' || !found.financialDraftId)
             return terminal('restart_required');
-        const result = await deps.providerRuntime.cancelDraft(userId, found.financialDraftId, correlationId);
+        const result = await deps.providerRuntime.cancelDraft(userId, found.financialDraftId, correlationId, found.draftRevision ?? 0);
         return { terminalStatus: result.status.toLowerCase(), replyText: 'Draft cancelled.', clearOriginalKeyboard: true };
     }
     catch (error) {
         const status = error instanceof errors_1.AssistantError ? mapAssistantErrorToStatus(error) : 'failed';
-        const message = error instanceof errors_1.AssistantError ? error.message : 'This action could not be completed.';
+        const message = status === 'stale' ? 'Draft ini sudah berubah. Gunakan tombol pada draft terbaru.'
+            : error instanceof errors_1.AssistantError ? error.message : 'This action could not be completed.';
         (0, logger_1.logEvent)('warn', { event: 'channel.callback.rejected', requestId: correlationId, provider: 'telegram', outcome: status });
-        return { terminalStatus: status, replyText: message, clearOriginalKeyboard: true };
+        const editRejected = interactionType === 'DRAFT_EDIT_AMOUNT' || interactionType === 'DRAFT_EDIT_WALLET'
+            || interactionType === 'DRAFT_SELECT_WALLET' || interactionType === 'DRAFT_RESUME_REVIEW';
+        return { terminalStatus: status, replyText: message, clearOriginalKeyboard: !editRejected || status === 'stale' };
     }
 }
 //# sourceMappingURL=interaction.service.js.map

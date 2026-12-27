@@ -140,6 +140,44 @@ describe.skipIf(!url)('Assistant provider runtime (disposable PostgreSQL)', () =
     return { server: serve(server), provider, application, prepareSpy };
   }
 
+  it('drafts salary as income even when the provider is unavailable and saves it only after confirmation', async () => {
+    const { user, wallet } = await fixture('salary');
+    const credit = await resources!.prisma.wallet.create({
+      data: { userId: user.id, name: 'BCA Platinum', type: 'CREDIT_CARD', balance: 0 },
+    });
+    const category = await resources!.prisma.category.create({
+      data: { userId: user.id, name: 'Gaji', type: 'INCOME', icon: 'wallet', color: '#000000' },
+    });
+    const generate = vi.fn().mockRejectedValue(new Error('Provider unavailable'));
+    const { server } = setup(generate);
+
+    const prepared = await request(server).post('/messages').set('x-test-user', user.id)
+      .send({ message: `Masuk gaji sebesar Rp5.000.000 ke ${wallet.name}` });
+    expect(prepared.status).toBe(200);
+    expect(generate).not.toHaveBeenCalled();
+    expect(prepared.body.data.data).toMatchObject({
+      confirmationRequired: true, preview: { type: 'INCOME', amount: '5000000' },
+    });
+    expect(await resources!.prisma.transaction.count({ where: { userId: user.id } })).toBe(0);
+
+    const confirmUrl = `/drafts/${prepared.body.data.data.draftId}/confirm`;
+    const invalid = await request(server).post(confirmUrl)
+      .set('x-test-user', user.id).set('Idempotency-Key', 'salary-confirm-test').send({ walletId: credit.id });
+    expect(invalid.status).toBe(400);
+    expect(await resources!.prisma.transaction.count({ where: { userId: user.id } })).toBe(0);
+
+    const confirmed = await request(server).post(confirmUrl)
+      .set('x-test-user', user.id).set('Idempotency-Key', 'salary-confirm-test');
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.body.data).toMatchObject({ status: 'COMMITTED' });
+    const transactions = await resources!.prisma.transaction.findMany({ where: { userId: user.id } });
+    expect(transactions).toHaveLength(1);
+    expect(transactions[0]).toMatchObject({ type: 'INCOME', walletId: wallet.id, categoryId: category.id, description: 'Gaji' });
+    expect(transactions[0].amount.toString()).toBe('5000000');
+    const updated = await resources!.prisma.wallet.findUniqueOrThrow({ where: { id: wallet.id } });
+    expect(updated.balance.toString()).toBe('5100000');
+  });
+
   it('runs new and existing read-only requests once each with no duplicate user message or raw provider persistence', async () => {
     const { user } = await fixture('read');
     const generate = vi.fn().mockResolvedValue(monthlyPlan());

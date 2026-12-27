@@ -4,8 +4,11 @@ import { serverConfig, validateConfig, channelWorkerConfig } from './config';
 import app from './app';
 import { prisma, closePrisma } from './lib/prisma';
 import { logger, logEvent } from './utils/logger';
-import { channelInboundWorker, channelOutboundWorker } from './channels/bootstrap';
+import { channelInboundWorker, channelOutboundWorker, channelInboundWakeSignal, channelOutboundWakeSignal } from './channels/bootstrap';
 import { runWorkerLoop } from './channels/workers/loop';
+import { cleanupChannelRecords } from './channels/retention';
+
+const CHANNEL_RETENTION_INTERVAL_MS = 15 * 60_000;
 
 validateConfig();
 
@@ -22,6 +25,7 @@ function startChannelWorkers(): () => Promise<void> {
     loops.push(runWorkerLoop({
       signal: controller.signal,
       pollIntervalMs: channelWorkerConfig.inboundPollMs,
+      wakeSignal: channelInboundWakeSignal,
       poll: channelInboundWorker.pollOnce,
       onError: (error) => logger.error('Inbound channel worker poll failed', { error: (error as Error).message }),
     }));
@@ -31,10 +35,21 @@ function startChannelWorkers(): () => Promise<void> {
     loops.push(runWorkerLoop({
       signal: controller.signal,
       pollIntervalMs: channelWorkerConfig.outboundPollMs,
+      wakeSignal: channelOutboundWakeSignal,
       poll: channelOutboundWorker.pollOnce,
       onError: (error) => logger.error('Outbound channel worker poll failed', { error: (error as Error).message }),
     }));
   }
+
+  loops.push(runWorkerLoop({
+    signal: controller.signal,
+    pollIntervalMs: CHANNEL_RETENTION_INTERVAL_MS,
+    async poll() {
+      await cleanupChannelRecords(prisma, channelWorkerConfig.retentionDays);
+      return 0;
+    },
+    onError: () => logEvent('warn', { event: 'channel.retention.cleanup_failed', provider: 'telegram' }),
+  }));
 
   return async () => {
     controller.abort();

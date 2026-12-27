@@ -174,6 +174,9 @@ exports.Prisma.AssistantFinancialDraftScalarFieldEnum = {
   status: 'status',
   operation: 'operation',
   transactionType: 'transactionType',
+  revision: 'revision',
+  channelEditField: 'channelEditField',
+  channelEditConnectionId: 'channelEditConnectionId',
   amount: 'amount',
   walletId: 'walletId',
   toWalletId: 'toWalletId',
@@ -518,6 +521,7 @@ exports.Prisma.ChannelCallbackTokenScalarFieldEnum = {
   clarificationRequestId: 'clarificationRequestId',
   clarificationOptionId: 'clarificationOptionId',
   financialDraftId: 'financialDraftId',
+  draftRevision: 'draftRevision',
   actionSecret: 'actionSecret',
   status: 'status',
   expiresAt: 'expiresAt',
@@ -612,6 +616,11 @@ exports.TransactionType = exports.$Enums.TransactionType = {
   INCOME: 'INCOME',
   EXPENSE: 'EXPENSE',
   TRANSFER: 'TRANSFER'
+};
+
+exports.ChannelDraftEditField = exports.$Enums.ChannelDraftEditField = {
+  AMOUNT: 'AMOUNT',
+  WALLET: 'WALLET'
 };
 
 exports.AssistantCaptureEventType = exports.$Enums.AssistantCaptureEventType = {
@@ -766,7 +775,11 @@ exports.ChannelCallbackInteractionType = exports.$Enums.ChannelCallbackInteracti
   CLARIFICATION_SELECT: 'CLARIFICATION_SELECT',
   CLARIFICATION_CANCEL: 'CLARIFICATION_CANCEL',
   DRAFT_CONFIRM: 'DRAFT_CONFIRM',
-  DRAFT_CANCEL: 'DRAFT_CANCEL'
+  DRAFT_CANCEL: 'DRAFT_CANCEL',
+  DRAFT_EDIT_AMOUNT: 'DRAFT_EDIT_AMOUNT',
+  DRAFT_EDIT_WALLET: 'DRAFT_EDIT_WALLET',
+  DRAFT_SELECT_WALLET: 'DRAFT_SELECT_WALLET',
+  DRAFT_RESUME_REVIEW: 'DRAFT_RESUME_REVIEW'
 };
 
 exports.ChannelCallbackTokenStatus = exports.$Enums.ChannelCallbackTokenStatus = {
