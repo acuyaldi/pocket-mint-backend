@@ -11,13 +11,16 @@ const h = vi.hoisted(() => ({
 vi.mock('../../src/config', () => ({ telegramConfig: h.telegramConfig }));
 vi.mock('../../src/telegram/bootstrap', () => ({ telegramService: h.telegramService }));
 
-import { telegramWebhook, verifyTelegramWebhookSecret } from '../../src/controllers/telegram.controller';
+vi.mock('../../src/middleware/rateLimit', () => ({
+  telegramWebhookLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
+}));
+
+import { telegramRouter } from '../../src/routes/telegramRoutes';
 
 function buildApp(): Express {
   const app = express();
-  app.use(express.json());
   app.use(correlationMiddleware);
-  app.post('/webhook', verifyTelegramWebhookSecret, telegramWebhook);
+  app.use(telegramRouter);
   return app;
 }
 
@@ -31,6 +34,16 @@ describe('Telegram webhook controller — boundary', () => {
   it('rejects a request with a missing secret header', async () => {
     const res = await request(buildApp()).post('/webhook').send({ update_id: 1 });
     expect(res.status).toBe(401);
+    expect(h.telegramService.handleUpdate).not.toHaveBeenCalled();
+  });
+
+  it('authenticates before requiring a valid JSON body', async () => {
+    const app = buildApp();
+    const unauthenticated = await request(app).post('/webhook').type('application/json').send('{');
+    const authenticated = await request(app).post('/webhook').type('application/json')
+      .set('x-telegram-bot-api-secret-token', 'correct-secret').send('{');
+    expect(unauthenticated.status).toBe(401);
+    expect(authenticated.status).toBe(400);
     expect(h.telegramService.handleUpdate).not.toHaveBeenCalled();
   });
 
@@ -53,10 +66,12 @@ describe('Telegram webhook controller — boundary', () => {
     expect(h.telegramService.handleUpdate).toHaveBeenCalledWith(expect.objectContaining({ update_id: 42 }), expect.any(String));
   });
 
-  it('still returns 200 (safe ack) if the service throws — Telegram must not be told to retry forever', async () => {
-    h.telegramService.handleUpdate.mockRejectedValueOnce(new Error('boom'));
+  it('lets Telegram retry if the service cannot accept the update durably', async () => {
+    h.telegramService.handleUpdate.mockRejectedValueOnce(new Error('storage unavailable'));
     const res = await request(buildApp()).post('/webhook').set('x-telegram-bot-api-secret-token', 'correct-secret').send({ update_id: 1 });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(503);
+    expect(res.body.error.code).toBe('CHANNEL_WEBHOOK_UNAVAILABLE');
+    expect(JSON.stringify(res.body)).not.toContain('storage unavailable');
   });
 
   it('never echoes the configured secret back in the response', async () => {

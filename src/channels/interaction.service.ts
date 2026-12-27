@@ -18,7 +18,7 @@ import {
   findCallbackTokenByRaw,
   claimCallbackToken,
   expireCallbackToken,
-  createCallbackToken,
+  createCallbackTokens,
   type ChannelCallbackInteractionType,
 } from './callbackToken.service';
 import type { CallbackActionResult, InteractionButton } from './interaction.types';
@@ -77,27 +77,23 @@ async function buildClarificationKeyboard(
   conversationId: string,
   projection: { clarificationId: string; options: readonly { token: string; label: string; discriminator?: string }[]; transfer?: { field: string } },
 ): Promise<InteractionButton[]> {
-  const buttons: InteractionButton[] = [];
-  // Phase 38: TRANSFER wallet buttons name their slot so source and destination never read alike.
+  // TRANSFER wallet buttons name their slot so source and destination never read alike.
   const prefix = projection.transfer?.field === 'SOURCE_WALLET' ? 'Dari: ' : projection.transfer?.field === 'DESTINATION_WALLET' ? 'Ke: ' : '';
-  for (const option of projection.options) {
-    const created = await createCallbackToken(db, {
-      connectionId,
-      conversationId,
-      interactionType: 'CLARIFICATION_SELECT',
-      clarificationRequestId: projection.clarificationId,
-      actionSecret: option.token,
-    });
-    buttons.push({ label: `${prefix}${option.label}`, ...(option.discriminator ? { discriminator: option.discriminator } : {}), token: created.token });
-  }
-  const cancel = await createCallbackToken(db, {
-    connectionId,
-    conversationId,
-    interactionType: 'CLARIFICATION_CANCEL',
-    clarificationRequestId: projection.clarificationId,
-  });
-  buttons.push({ label: 'Cancel', token: cancel.token });
-  return buttons;
+  const scope = { connectionId, conversationId, clarificationRequestId: projection.clarificationId };
+  const tokens = await createCallbackTokens(db, [
+    ...projection.options.map(option => ({
+      ...scope, interactionType: 'CLARIFICATION_SELECT' as const, actionSecret: option.token,
+    })),
+    { ...scope, interactionType: 'CLARIFICATION_CANCEL' },
+  ]);
+  return [
+    ...projection.options.map((option, index) => ({
+      label: `${prefix}${option.label}`,
+      ...(option.discriminator ? { discriminator: option.discriminator } : {}),
+      token: tokens[index],
+    })),
+    { label: 'Cancel', token: tokens[projection.options.length] },
+  ];
 }
 
 async function buildDraftKeyboard(
@@ -106,13 +102,13 @@ async function buildDraftKeyboard(
   conversationId: string,
   draftId: string,
 ): Promise<InteractionButton[]> {
-  const [confirm, cancel] = await Promise.all([
-    createCallbackToken(db, { connectionId, conversationId, interactionType: 'DRAFT_CONFIRM', financialDraftId: draftId }),
-    createCallbackToken(db, { connectionId, conversationId, interactionType: 'DRAFT_CANCEL', financialDraftId: draftId }),
+  const [confirm, cancel] = await createCallbackTokens(db, [
+    { connectionId, conversationId, interactionType: 'DRAFT_CONFIRM', financialDraftId: draftId },
+    { connectionId, conversationId, interactionType: 'DRAFT_CANCEL', financialDraftId: draftId },
   ]);
   return [
-    { label: 'Confirm', token: confirm.token },
-    { label: 'Cancel', token: cancel.token },
+    { label: 'Confirm', token: confirm },
+    { label: 'Cancel', token: cancel },
   ];
 }
 

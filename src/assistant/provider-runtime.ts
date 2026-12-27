@@ -77,19 +77,20 @@ function normalizeProviderError(error: unknown): AssistantProviderError {
   return error instanceof AssistantProviderError ? error : AssistantProviderError.unavailable();
 }
 
-// Only handle complete, unambiguous salary statements. Other wording is
+// Only handle complete, unambiguous salary or bonus statements. Other wording is
 // still interpreted by the provider, particularly dates and multiple entries.
-const SALARY_DEPOSIT = /^(?:(?:tolong\s+)?catat\s+)?(?:(?:baru\s+)?(?:masuk|terima|dapat|dapet)\s+gaji|gaji\s+masuk)(?:\s+sebesar)?\s+((?:rp\s*)?\d[\d.,]*(?:\s*(?:rb|ribu|jt|juta|k))?)\s+(?:ke|di)\s+([\p{L}\p{M}\d][\p{L}\p{M}\d ()-]{0,63})[.!]?$/iu;
-const EXTRA_SALARY_INSTRUCTIONS = /\b(?:belum|bukan|tanggal|tgl|kemarin|besok|hari|bulan|tahun|dan|atau|tapi|untuk|buat|catat|catatan|sebagian|sisanya|lagi|juga|sekalian|kalau|jika)\b/iu;
+const INCOME_DEPOSIT = /^(?:(?:tolong\s+)?catat\s+)?(?:(?:baru\s+)?(?:masuk|terima|dapat|dapet)\s+(?<received>gaji|bonus)|(?<credited>gaji|bonus)\s+masuk)(?:\s+sebesar)?\s+(?<amount>(?:rp\s*)?\d[\d.,]*(?:\s*(?:rb|ribu|jt|juta|k))?)\s+(?:ke|di)\s+(?<wallet>[\p{L}\p{M}\d][\p{L}\p{M}\d ()-]{0,63})[.!]?$/iu;
+const EXTRA_INCOME_INSTRUCTIONS = /\b(?:belum|bukan|tanggal|tgl|kemarin|besok|hari|bulan|tahun|dan|atau|tapi|untuk|buat|catat|catatan|sebagian|sisanya|lagi|juga|sekalian|kalau|jika)\b/iu;
 
-function explicitSalaryDeposit(message: string) {
-  const match = SALARY_DEPOSIT.exec(message.normalize('NFKC'));
-  if (!match) return undefined;
-  const walletReference = match[2].trim();
-  if (EXTRA_SALARY_INSTRUCTIONS.test(walletReference)) return undefined;
-  const amount = recoverSingleExplicitIndonesianAmount(match[1]);
+function explicitIncomeDeposit(message: string) {
+  const fields = INCOME_DEPOSIT.exec(message.normalize('NFKC'))?.groups;
+  if (!fields) return undefined;
+  const walletReference = fields.wallet.trim();
+  if (EXTRA_INCOME_INSTRUCTIONS.test(walletReference)) return undefined;
+  const amount = recoverSingleExplicitIndonesianAmount(fields.amount);
   if (amount === null) return undefined;
-  return { type: 'INCOME' as const, amount, walletReference, description: 'Gaji', categoryReference: 'Gaji' };
+  const description = (fields.received ?? fields.credited).toLowerCase() === 'bonus' ? 'Bonus' : 'Gaji';
+  return { type: 'INCOME' as const, amount, walletReference, description, categoryReference: description };
 }
 
 function recoverMissingTransactionFields(output: unknown, message: string): unknown {
@@ -220,11 +221,11 @@ export function createAssistantProviderRuntime(deps: RuntimeDependencies) {
     if (!message) throw AssistantError.invalidRequest('message is required');
     assertAssistantMessageLength(message);
     const locale = input.locale?.trim() || 'id-ID';
-    const salary = explicitSalaryDeposit(message);
-    if (salary && deps.toolRegistry.get('transaction.create')) {
-      logEvent('info', { event: 'assistant.salary.draft_requested', requestId: correlationId });
+    const income = explicitIncomeDeposit(message);
+    if (income && deps.toolRegistry.get('transaction.create')) {
+      logEvent('info', { event: 'assistant.income.draft_requested', requestId: correlationId });
       return deps.application.execute(userId, correlationId, {
-        conversationId: input.conversationId, message, intent: 'transaction.create', arguments: salary, locale,
+        conversationId: input.conversationId, message, intent: 'transaction.create', arguments: income, locale,
       });
     }
     const conversationId = await deps.conversations.establishConversation(userId, input.conversationId, locale);

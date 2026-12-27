@@ -12,6 +12,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.CALLBACK_TOKEN_TTL_MS = void 0;
 exports.createCallbackToken = createCallbackToken;
+exports.createCallbackTokens = createCallbackTokens;
 exports.findCallbackTokenByRaw = findCallbackTokenByRaw;
 exports.claimCallbackToken = claimCallbackToken;
 exports.expireCallbackToken = expireCallbackToken;
@@ -26,24 +27,36 @@ function digestCallbackToken(raw) {
 function generateCallbackToken() {
     return TOKEN_PREFIX + (0, node_crypto_1.randomBytes)(TOKEN_BYTES).toString('base64url');
 }
-/** Creates a token row and returns its plaintext once — the only value that ever goes into Telegram callback_data. */
+function callbackTokenData(input, token, expiresAt) {
+    return {
+        provider: 'TELEGRAM',
+        tokenDigest: digestCallbackToken(token),
+        connectionId: input.connectionId,
+        conversationId: input.conversationId,
+        interactionType: input.interactionType,
+        clarificationRequestId: input.clarificationRequestId ?? null,
+        clarificationOptionId: input.clarificationOptionId ?? null,
+        financialDraftId: input.financialDraftId ?? null,
+        actionSecret: input.actionSecret ?? null,
+        expiresAt,
+    };
+}
+/** Creates a token row and returns its plaintext once for Telegram callback_data. */
 async function createCallbackToken(db, input) {
     const token = generateCallbackToken();
-    const row = await db.channelCallbackToken.create({
-        data: {
-            provider: 'TELEGRAM',
-            tokenDigest: digestCallbackToken(token),
-            connectionId: input.connectionId,
-            conversationId: input.conversationId,
-            interactionType: input.interactionType,
-            clarificationRequestId: input.clarificationRequestId ?? null,
-            clarificationOptionId: input.clarificationOptionId ?? null,
-            financialDraftId: input.financialDraftId ?? null,
-            actionSecret: input.actionSecret ?? null,
-            expiresAt: new Date(Date.now() + exports.CALLBACK_TOKEN_TTL_MS),
-        },
-    });
+    const data = callbackTokenData(input, token, new Date(Date.now() + exports.CALLBACK_TOKEN_TTL_MS));
+    const row = await db.channelCallbackToken.create({ data });
     return { id: row.id, token };
+}
+/** Persist a whole keyboard atomically, returning opaque handles in input order. */
+async function createCallbackTokens(db, inputs) {
+    const expiresAt = new Date(Date.now() + exports.CALLBACK_TOKEN_TTL_MS);
+    const rows = inputs.map(input => {
+        const token = generateCallbackToken();
+        return { token, data: callbackTokenData(input, token, expiresAt) };
+    });
+    await db.channelCallbackToken.createMany({ data: rows.map(row => row.data) });
+    return rows.map(row => row.token);
 }
 /** Digest lookup only — the raw callback_data handle is never trusted as anything but a lookup key. */
 function findCallbackTokenByRaw(db, rawToken) {

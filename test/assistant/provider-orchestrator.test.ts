@@ -109,6 +109,16 @@ describe('Assistant provider runtime orchestration', () => {
     });
   });
 
+  it('prepares a complete bonus deposit as income without waiting for the provider', async () => {
+    const { runtime, application, provider } = setup();
+    await runtime.sendMessage('u1', 'corr-bonus', { message: 'dapet bonus 100rb ke bca' });
+    expect(provider.generateStructuredResponse).not.toHaveBeenCalled();
+    expect(application.execute).toHaveBeenCalledWith('u1', 'corr-bonus', expect.objectContaining({
+      intent: 'transaction.create',
+      arguments: { type: 'INCOME', amount: '100000', walletReference: 'bca', description: 'Bonus', categoryReference: 'Bonus' },
+    }));
+  });
+
   it.each([
     'Masuk gaji sebesar 5 juta ke BCA kemarin',
     'Masuk gaji sebesar 5 juta ke BCA dan 2 juta ke tunai',

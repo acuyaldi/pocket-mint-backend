@@ -55,36 +55,32 @@ function mapAssistantErrorToStatus(error) {
 }
 /** Persists one ChannelCallbackToken per option and builds the neutral button descriptors for a fresh clarification. */
 async function buildClarificationKeyboard(db, connectionId, conversationId, projection) {
-    const buttons = [];
-    // Phase 38: TRANSFER wallet buttons name their slot so source and destination never read alike.
+    // TRANSFER wallet buttons name their slot so source and destination never read alike.
     const prefix = projection.transfer?.field === 'SOURCE_WALLET' ? 'Dari: ' : projection.transfer?.field === 'DESTINATION_WALLET' ? 'Ke: ' : '';
-    for (const option of projection.options) {
-        const created = await (0, callbackToken_service_1.createCallbackToken)(db, {
-            connectionId,
-            conversationId,
-            interactionType: 'CLARIFICATION_SELECT',
-            clarificationRequestId: projection.clarificationId,
-            actionSecret: option.token,
-        });
-        buttons.push({ label: `${prefix}${option.label}`, ...(option.discriminator ? { discriminator: option.discriminator } : {}), token: created.token });
-    }
-    const cancel = await (0, callbackToken_service_1.createCallbackToken)(db, {
-        connectionId,
-        conversationId,
-        interactionType: 'CLARIFICATION_CANCEL',
-        clarificationRequestId: projection.clarificationId,
-    });
-    buttons.push({ label: 'Cancel', token: cancel.token });
-    return buttons;
-}
-async function buildDraftKeyboard(db, connectionId, conversationId, draftId) {
-    const [confirm, cancel] = await Promise.all([
-        (0, callbackToken_service_1.createCallbackToken)(db, { connectionId, conversationId, interactionType: 'DRAFT_CONFIRM', financialDraftId: draftId }),
-        (0, callbackToken_service_1.createCallbackToken)(db, { connectionId, conversationId, interactionType: 'DRAFT_CANCEL', financialDraftId: draftId }),
+    const scope = { connectionId, conversationId, clarificationRequestId: projection.clarificationId };
+    const tokens = await (0, callbackToken_service_1.createCallbackTokens)(db, [
+        ...projection.options.map(option => ({
+            ...scope, interactionType: 'CLARIFICATION_SELECT', actionSecret: option.token,
+        })),
+        { ...scope, interactionType: 'CLARIFICATION_CANCEL' },
     ]);
     return [
-        { label: 'Confirm', token: confirm.token },
-        { label: 'Cancel', token: cancel.token },
+        ...projection.options.map((option, index) => ({
+            label: `${prefix}${option.label}`,
+            ...(option.discriminator ? { discriminator: option.discriminator } : {}),
+            token: tokens[index],
+        })),
+        { label: 'Cancel', token: tokens[projection.options.length] },
+    ];
+}
+async function buildDraftKeyboard(db, connectionId, conversationId, draftId) {
+    const [confirm, cancel] = await (0, callbackToken_service_1.createCallbackTokens)(db, [
+        { connectionId, conversationId, interactionType: 'DRAFT_CONFIRM', financialDraftId: draftId },
+        { connectionId, conversationId, interactionType: 'DRAFT_CANCEL', financialDraftId: draftId },
+    ]);
+    return [
+        { label: 'Confirm', token: confirm },
+        { label: 'Cancel', token: cancel },
     ];
 }
 /**

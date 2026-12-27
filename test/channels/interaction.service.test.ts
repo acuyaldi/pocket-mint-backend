@@ -74,6 +74,10 @@ function fakeDb(opts: { connection?: Partial<ConnectionRow> } = {}) {
         tokens.set(id, row);
         return row;
       },
+      async createMany({ data }: { data: Partial<TokenRow>[] }) {
+        for (const row of data) await this.create({ data: row });
+        return { count: data.length };
+      },
       // Returns a shallow copy — a real Prisma read is a snapshot, not a live
       // reference, so a later updateMany() must not retroactively mutate an
       // already-returned row (this bit us with actionSecret before the fix).
