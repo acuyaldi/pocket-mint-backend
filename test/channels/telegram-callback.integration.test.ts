@@ -142,6 +142,72 @@ describe.skipIf(!url)('Telegram interactive callbacks (disposable PostgreSQL)', 
     return jobs;
   }
 
+  it('reviews the corrected amount and wallet, rejects old confirmation, then commits once', async () => {
+    const { user, wallet, category } = await fixture('telegram-edit');
+    const destination = await db().wallet.create({ data: { userId: user.id, name: 'BCA Debit', type: 'BANK', balance: 100000 } });
+    const senderId = `tg-${user.id}`;
+    const chatId = `chat-${senderId}`;
+    const connection = await linkedConnection(user.id, senderId);
+    const output = {
+      kind: 'intent', intent: transactionCreate.id,
+      arguments: { type: 'EXPENSE', amount: '25000', walletReference: wallet.name, categoryReference: category.name, description: 'Kopi' },
+      clarification: null, userMessage: '',
+    };
+    const model = vi.fn(async () => ({
+      output, outputBytes: Buffer.byteLength(JSON.stringify(output), 'utf8'), finishClassification: 'STOP' as const,
+    }));
+    const { providerRuntime } = buildServices(model);
+    const client = fakeTelegramClient();
+    const service = createTelegramService({ db: db(), connections: createChannelConnectionService(db()), client });
+    const replyFor = (id: string) => db().channelOutboundDelivery.findFirstOrThrow({ where: { inboundJobId: id, kind: 'SEND_MESSAGE' } });
+    async function sendText(text: string) {
+      const updateId = uniqueUpdateId();
+      await service.handleUpdate({
+        update_id: updateId,
+        message: { message_id: 900, from: { id: senderId }, chat: { id: chatId, type: 'private' }, text },
+      }, 'corr-edit-message');
+      await runInboundWorker(providerRuntime);
+      const job = await db().channelInboundJob.findFirstOrThrow({ where: { provider: 'TELEGRAM', externalUpdateId: updateId } });
+      return replyFor(job.id);
+    }
+    async function press(data: string) {
+      const job = await ingestCallback(senderId, chatId, data);
+      await runInboundWorker(providerRuntime);
+      return replyFor(job.id);
+    }
+    function button(reply: Awaited<ReturnType<typeof replyFor>>, label: string) {
+      const keyboard = reply.replyMarkup as { inline_keyboard: { text: string; callback_data: string }[][] };
+      return keyboard.inline_keyboard.flat().find(item => item.text.startsWith(label))!.callback_data;
+    }
+
+    const original = await sendText('Beli kopi 25 ribu dari Cash');
+    expect(original.renderedText).toContain('25000');
+    const obsoleteConfirm = button(original, 'Konfirmasi');
+    const amountPrompt = await press(button(original, 'Ubah nominal'));
+    expect(amountPrompt.renderedText).toContain('Ketik nominal baru');
+    expect((await press(obsoleteConfirm)).renderedText).toContain('draft terbaru');
+
+    const amountReview = await sendText('32 ribu');
+    expect(amountReview.renderedText).toContain('32000');
+    expect(amountReview.renderedText).toContain('Cash');
+
+    const walletPicker = await press(button(amountReview, 'Ubah dompet'));
+    const corrected = await press(button(walletPicker, 'BCA Debit'));
+    expect(corrected.renderedText).toContain('32000');
+    expect(corrected.renderedText).toContain('BCA Debit');
+    expect(await db().transaction.count({ where: { userId: user.id } })).toBe(0);
+
+    const confirm = button(corrected, 'Konfirmasi');
+    expect((await press(confirm)).renderedText).toContain('Rp32.000');
+    expect((await press(confirm)).renderedText).toMatch(/already handled/);
+    const records = await db().transaction.findMany({ where: { userId: user.id } });
+    expect(records).toHaveLength(1);
+    expect(records[0].walletId).toBe(destination.id);
+    expect(records[0].amount.toString()).toBe('32000');
+    expect((await db().assistantFinancialDraft.findFirstOrThrow({ where: { conversationId: connection.conversationId! } })).status).toBe('COMMITTED');
+    expect(model).toHaveBeenCalledOnce();
+  });
+
   it('offers only asset wallets for salary in Telegram even when debt wallets share the same alias', async () => {
     const { user } = await fixture('income-wallets');
     const senderId = `tg-${user.id}`;

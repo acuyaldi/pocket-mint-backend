@@ -13,6 +13,8 @@ import { categorizeError } from '../utils/errorCategory';
 import { recoverSingleExplicitIndonesianAmount } from './rupiah-amount-recovery';
 import { recoverExplicitTransactionType } from './transaction-type-recovery';
 import { emitForResult, type CaptureEventEmitter } from './capture-events';
+export type { DraftEditAction, DraftEditScope, EditedDraft } from './telegram-draft-editor';
+export { recoverSingleExplicitIndonesianAmount } from './rupiah-amount-recovery';
 
 export interface AssistantProviderAudit {
   begin(input: {
@@ -386,19 +388,27 @@ export function createAssistantProviderRuntime(deps: RuntimeDependencies) {
     return deps.application.cancelClarification(userId, correlationId, clarificationId, conversationId);
   }
 
-  function confirmDraft(userId: string, draftId: string, idempotencyKey: string, correlationId: string) {
-    return deps.financialDrafts.confirm(userId, draftId, idempotencyKey, correlationId);
+  function confirmDraft(userId: string, draftId: string, idempotencyKey: string, correlationId: string, revision = 0) {
+    return deps.financialDrafts.confirm(userId, draftId, idempotencyKey, correlationId, undefined, revision);
   }
 
-  function cancelDraft(userId: string, draftId: string, correlationId: string) {
-    return deps.financialDrafts.cancel(userId, draftId, correlationId);
+  function cancelDraft(userId: string, draftId: string, correlationId: string, revision = 0) {
+    return deps.financialDrafts.cancel(userId, draftId, correlationId, revision);
+  }
+
+  function findTelegramDraftEdit(...args: Parameters<AssistantFinancialDraftService['telegramEditor']['pending']>) {
+    return deps.financialDrafts.telegramEditor.pending(...args);
+  }
+
+  function editTelegramDraft(...args: Parameters<AssistantFinancialDraftService['telegramEditor']['edit']>) {
+    return deps.financialDrafts.telegramEditor.edit(...args);
   }
 
   function getAssistantState(userId: string, conversationId: string) {
     return deps.application.getAssistantState(userId, conversationId);
   }
 
-  return { sendMessage, selectClarification, cancelClarification, confirmDraft, cancelDraft, getAssistantState };
+  return { sendMessage, selectClarification, cancelClarification, confirmDraft, cancelDraft, getAssistantState, findTelegramDraftEdit, editTelegramDraft };
 }
 
 export type AssistantProviderRuntime = ReturnType<typeof createAssistantProviderRuntime>;

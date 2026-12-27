@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.processJob = processJob;
 exports.createInboundWorker = createInboundWorker;
+const provider_runtime_1 = require("../../assistant/provider-runtime");
 const commands_1 = require("../../telegram/commands");
 const commandHandler_1 = require("../../telegram/commandHandler");
 const replyRenderer_1 = require("../../telegram/replyRenderer");
@@ -14,6 +15,7 @@ const retry_1 = require("./retry");
 const interaction_service_1 = require("../interaction.service");
 const callbackToken_service_1 = require("../callbackToken.service");
 const capture_events_1 = require("../../assistant/capture-events");
+const errors_1 = require("../../assistant/errors");
 const PROVIDER_UNAVAILABLE_MESSAGE = 'The Assistant is not available right now. Please try again later.';
 async function markSucceeded(db, jobId, assistantTurnId) {
     await db.channelInboundJob.update({
@@ -169,10 +171,7 @@ async function processCallbackJob(deps, job, correlationId) {
             clearOriginalKeyboard = result.clearOriginalKeyboard;
             if (result.keyboard)
                 keyboard = (0, keyboardRenderer_1.renderInlineKeyboard)(result.keyboard);
-            await Promise.all([
-                (0, assistantOperationGuard_1.completeCallbackOperation)(deps.db, operationId, terminalStatus, replyText),
-                stampTelegramChannel(deps.db, result.turnId, correlationId),
-            ]);
+            await stampTelegramChannel(deps.db, result.turnId, correlationId);
             (0, logger_1.logEvent)('info', {
                 event: 'channel.callback.completed',
                 requestId: correlationId,
@@ -183,6 +182,11 @@ async function processCallbackJob(deps, job, correlationId) {
         }
         const notice = await progress;
         await ensureOutboundDelivery(deps, job, replyText, keyboard, notice?.messageId);
+        if (guard.status === 'new') {
+            // Store buttons together with the reply before recording completion, so a
+            // replay cannot replace the corrected review message with a text-only one.
+            await (0, assistantOperationGuard_1.completeCallbackOperation)(deps.db, operationId, terminalStatus, replyText);
+        }
         if (clearOriginalKeyboard && !notice?.cleared) {
             await ensureKeyboardCleanupDelivery(deps.db, job);
             (0, logger_1.logEvent)('info', { event: 'channel.telegram.keyboard_cleanup_scheduled', requestId: correlationId, provider: 'telegram' });
@@ -234,11 +238,76 @@ function showTyping(client, chatId, correlationId) {
         stop.abort();
     };
 }
+const AMOUNT_REPLY = /^(?:rp\s*)?\d[\d.,]*(?:\s*(?:rb|ribu|jt|juta|k))?$/iu;
+function readDraftEditReply(message) {
+    const text = message.trim();
+    const command = /^\/(nominal|dompet)(?:@\w+)?(?:\s+(.+))?$/iu.exec(text);
+    if (command)
+        return { field: command[1].toLowerCase() === 'nominal' ? 'AMOUNT' : 'WALLET', value: command[2]?.trim() ?? '', explicit: true };
+    if (AMOUNT_REPLY.test(text))
+        return { field: 'AMOUNT', value: text, explicit: false };
+    return undefined;
+}
+async function processDraftEditReply(deps, job, scope, input) {
+    const runtime = deps.assistantProviderRuntime;
+    const pending = await runtime.findTelegramDraftEdit(scope);
+    const operationId = (0, assistantOperationGuard_1.channelOperationId)(job.provider, job.id);
+    if (!pending && !input.explicit) {
+        if (job.attempt < 2)
+            return false;
+        const existing = await deps.db.channelAssistantOperation.findUnique({ where: { id: operationId }, select: { kind: true } });
+        if (existing?.kind !== 'CALLBACK_INTERACTION')
+            return false;
+    }
+    const guard = await (0, assistantOperationGuard_1.beginCallbackOperation)(deps.db, operationId, scope.userId, null);
+    if (guard.status === 'ambiguous') {
+        await ensureOutboundDelivery(deps, job, 'Koreksi sebelumnya belum bisa dipastikan. Periksa draft terbaru sebelum melanjutkan.');
+        await markSucceeded(deps.db, job.id);
+        return true;
+    }
+    if (guard.status === 'replay') {
+        await ensureOutboundDelivery(deps, job, guard.renderedText);
+        await markSucceeded(deps.db, job.id);
+        return true;
+    }
+    let status = 'edit_input_invalid';
+    let text = 'Buka Ubah nominal atau Ubah dompet dari draft yang ingin dikoreksi.';
+    let keyboard;
+    if (pending?.channelEditField === input.field) {
+        const amountText = input.value.replace(/^rp\s*/iu, '');
+        const amount = /^[1-9]\d{0,12}$/.test(amountText)
+            ? amountText : AMOUNT_REPLY.test(input.value) ? (0, provider_runtime_1.recoverSingleExplicitIndonesianAmount)(input.value) : null;
+        const action = input.field === 'AMOUNT'
+            ? (amount ? { kind: 'amount', amount } : undefined)
+            : (input.value ? { kind: 'walletName', name: input.value } : undefined);
+        text = input.field === 'AMOUNT' ? 'Ketik nominal yang valid, misalnya 32 ribu.' : 'Ketik /dompet diikuti nama lengkap dompet.';
+        if (action) {
+            try {
+                const edited = await runtime.editTelegramDraft(scope, pending.id, pending.revision, action);
+                const rendered = await (0, interaction_service_1.renderEditedDraft)(deps.db, scope.connectionId, scope.conversationId, edited);
+                status = rendered.terminalStatus;
+                text = rendered.replyText;
+                if (rendered.keyboard)
+                    keyboard = (0, keyboardRenderer_1.renderInlineKeyboard)(rendered.keyboard);
+            }
+            catch (error) {
+                if (!(error instanceof errors_1.AssistantError))
+                    throw error;
+                text = error.detail === 'STALE_REVISION' ? 'Draft ini sudah berubah. Gunakan draft terbaru.' : error.message;
+            }
+        }
+    }
+    await ensureOutboundDelivery(deps, job, text, keyboard);
+    await (0, assistantOperationGuard_1.completeCallbackOperation)(deps.db, operationId, status, text);
+    await markSucceeded(deps.db, job.id);
+    return true;
+}
 async function processMessageJob(deps, job, correlationId) {
     let stopTyping;
     const backoff = { baseMs: 1000, maxMs: 60000 };
     try {
-        const command = (0, commands_1.parseTelegramCommand)(job.text);
+        const editReply = readDraftEditReply(job.text);
+        const command = editReply?.explicit ? null : (0, commands_1.parseTelegramCommand)(job.text);
         if (command) {
             const reply = await (0, commandHandler_1.handleTelegramCommand)({ linkTokens: deps.linkTokens, connections: deps.connections }, command, job.externalSenderId, job.externalChatId);
             await ensureOutboundDelivery(deps, job, reply);
@@ -258,6 +327,10 @@ async function processMessageJob(deps, job, correlationId) {
             await markSucceeded(deps.db, job.id);
             return;
         }
+        if (editReply && activeConnection.conversationId && await processDraftEditReply(deps, job, {
+            userId: activeConnection.userId, connectionId: activeConnection.id, conversationId: activeConnection.conversationId,
+        }, editReply))
+            return;
         const operationId = (0, assistantOperationGuard_1.channelOperationId)(job.provider, job.id);
         const guard = await (0, assistantOperationGuard_1.beginAssistantOperation)(deps.db, operationId, activeConnection.userId);
         if (guard.status === 'ambiguous') {

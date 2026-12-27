@@ -4,6 +4,8 @@ import type { AssistantFinancialDraftService } from './financial-draft.service';
 import { type AssistantModelProvider, type AssistantProviderUsage } from './provider-types';
 import type { ToolRegistry } from './registry';
 import { type CaptureEventEmitter } from './capture-events';
+export type { DraftEditAction, DraftEditScope, EditedDraft } from './telegram-draft-editor';
+export { recoverSingleExplicitIndonesianAmount } from './rupiah-amount-recovery';
 export interface AssistantProviderAudit {
     begin(input: {
         userId: string;
@@ -54,7 +56,7 @@ export declare function createAssistantProviderRuntime(deps: RuntimeDependencies
     sendMessage: (userId: string, correlationId: string, input: AssistantProviderMessageInput, idempotencyKey?: string) => Promise<AssistantProviderRuntimeResult>;
     selectClarification: (userId: string, correlationId: string, token: string, conversationId: string, clarificationId?: string) => Promise<AssistantApplicationResult>;
     cancelClarification: (userId: string, correlationId: string, clarificationId: string, conversationId: string) => Promise<AssistantApplicationResult>;
-    confirmDraft: (userId: string, draftId: string, idempotencyKey: string, correlationId: string) => Promise<{
+    confirmDraft: (userId: string, draftId: string, idempotencyKey: string, correlationId: string, revision?: number) => Promise<{
         idempotencyOutcome: "replay";
         draftId: string;
         status: "COMMITTED";
@@ -73,7 +75,7 @@ export declare function createAssistantProviderRuntime(deps: RuntimeDependencies
         idempotencyOutcome: "new";
         readonly error?: undefined;
     }>;
-    cancelDraft: (userId: string, draftId: string, correlationId: string) => Promise<{
+    cancelDraft: (userId: string, draftId: string, correlationId: string, revision?: number) => Promise<{
         turnId?: string | undefined;
         draftId: string;
         status: "CANCELLED";
@@ -84,6 +86,11 @@ export declare function createAssistantProviderRuntime(deps: RuntimeDependencies
         conversationId: string;
     }>;
     getAssistantState: (userId: string, conversationId: string) => Promise<import("./clarification.types").AssistantStateProjection>;
+    findTelegramDraftEdit: (scope: import("./telegram-draft-editor").DraftEditScope, client?: import("@/generated/prisma").Prisma.TransactionClient | undefined, now?: Date | undefined) => import("@/generated/prisma").Prisma.Prisma__AssistantFinancialDraftClient<{
+        id: string;
+        revision: number;
+        channelEditField: import("@/generated/prisma").$Enums.ChannelDraftEditField | null;
+    } | null, null, import("@/generated/prisma/runtime/client").DefaultArgs, import("@/generated/prisma").Prisma.PrismaClientOptions>;
+    editTelegramDraft: (scope: import("./telegram-draft-editor").DraftEditScope, draftId: string, revision: number, action: import("./telegram-draft-editor").DraftEditAction) => Promise<import("./telegram-draft-editor").EditedDraft>;
 };
 export type AssistantProviderRuntime = ReturnType<typeof createAssistantProviderRuntime>;
-export {};

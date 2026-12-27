@@ -37,6 +37,7 @@ function callbackTokenData(input, token, expiresAt) {
         clarificationRequestId: input.clarificationRequestId ?? null,
         clarificationOptionId: input.clarificationOptionId ?? null,
         financialDraftId: input.financialDraftId ?? null,
+        draftRevision: input.draftRevision ?? null,
         actionSecret: input.actionSecret ?? null,
         expiresAt,
     };

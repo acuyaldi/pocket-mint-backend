@@ -195,7 +195,7 @@ export declare const assistantFinancialDraftService: {
         confirmationRequired: boolean;
         renderedText: string;
     }>;
-    confirm: (userId: string, draftId: string, keyValue: unknown, correlationId: string, overrides?: import("./financial-draft.service").DraftConfirmOverride) => Promise<{
+    confirm: (userId: string, draftId: string, keyValue: unknown, correlationId: string, overrides?: import("./financial-draft.service").DraftConfirmOverride, expectedRevision?: number) => Promise<{
         idempotencyOutcome: "replay";
         draftId: string;
         status: "COMMITTED";
@@ -214,7 +214,7 @@ export declare const assistantFinancialDraftService: {
         idempotencyOutcome: "new";
         readonly error?: undefined;
     }>;
-    cancel: (userId: string, draftId: string, correlationId: string) => Promise<{
+    cancel: (userId: string, draftId: string, correlationId: string, expectedRevision?: number) => Promise<{
         turnId?: string | undefined;
         draftId: string;
         status: "CANCELLED";
@@ -224,6 +224,14 @@ export declare const assistantFinancialDraftService: {
         status: "EXPIRED";
         conversationId: string;
     }>;
+    telegramEditor: {
+        pending: (scope: import("./telegram-draft-editor").DraftEditScope, client?: import("@/generated/prisma").Prisma.TransactionClient, now?: Date) => import("@/generated/prisma").Prisma.Prisma__AssistantFinancialDraftClient<{
+            id: string;
+            revision: number;
+            channelEditField: import("@/generated/prisma").$Enums.ChannelDraftEditField | null;
+        } | null, null, import("@/generated/prisma/runtime/client").DefaultArgs, import("@/generated/prisma").Prisma.PrismaClientOptions>;
+        edit: (scope: import("./telegram-draft-editor").DraftEditScope, draftId: string, revision: number, action: import("./telegram-draft-editor").DraftEditAction) => Promise<import("./telegram-draft-editor").EditedDraft>;
+    };
 };
 export declare const entityResolutionService: import("./entity-resolution").EntityResolutionService;
 export declare const clarificationService: {
@@ -253,7 +261,7 @@ export declare const assistantProviderRuntime: {
     sendMessage: (userId: string, correlationId: string, input: import("./provider-runtime").AssistantProviderMessageInput, idempotencyKey?: string) => Promise<import("./provider-runtime").AssistantProviderRuntimeResult>;
     selectClarification: (userId: string, correlationId: string, token: string, conversationId: string, clarificationId?: string) => Promise<import("./application.service").AssistantApplicationResult>;
     cancelClarification: (userId: string, correlationId: string, clarificationId: string, conversationId: string) => Promise<import("./application.service").AssistantApplicationResult>;
-    confirmDraft: (userId: string, draftId: string, idempotencyKey: string, correlationId: string) => Promise<{
+    confirmDraft: (userId: string, draftId: string, idempotencyKey: string, correlationId: string, revision?: number) => Promise<{
         idempotencyOutcome: "replay";
         draftId: string;
         status: "COMMITTED";
@@ -272,7 +280,7 @@ export declare const assistantProviderRuntime: {
         idempotencyOutcome: "new";
         readonly error?: undefined;
     }>;
-    cancelDraft: (userId: string, draftId: string, correlationId: string) => Promise<{
+    cancelDraft: (userId: string, draftId: string, correlationId: string, revision?: number) => Promise<{
         turnId?: string | undefined;
         draftId: string;
         status: "CANCELLED";
@@ -283,4 +291,10 @@ export declare const assistantProviderRuntime: {
         conversationId: string;
     }>;
     getAssistantState: (userId: string, conversationId: string) => Promise<import("./clarification.types").AssistantStateProjection>;
+    findTelegramDraftEdit: (scope: import("./telegram-draft-editor").DraftEditScope, client?: import("@/generated/prisma").Prisma.TransactionClient | undefined, now?: Date | undefined) => import("@/generated/prisma").Prisma.Prisma__AssistantFinancialDraftClient<{
+        id: string;
+        revision: number;
+        channelEditField: import("@/generated/prisma").$Enums.ChannelDraftEditField | null;
+    } | null, null, import("@/generated/prisma/runtime/client").DefaultArgs, import("@/generated/prisma").Prisma.PrismaClientOptions>;
+    editTelegramDraft: (scope: import("./telegram-draft-editor").DraftEditScope, draftId: string, revision: number, action: import("./telegram-draft-editor").DraftEditAction) => Promise<import("./telegram-draft-editor").EditedDraft>;
 } | undefined;

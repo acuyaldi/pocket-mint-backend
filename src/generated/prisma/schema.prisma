@@ -190,30 +190,38 @@ model AssistantMessage {
   @@map("assistant_messages")
 }
 
+enum ChannelDraftEditField {
+  AMOUNT
+  WALLET
+}
+
 model AssistantFinancialDraft {
-  id                     String                        @id @default(cuid())
-  userId                 String                        @map("user_id")
-  conversationId         String                        @map("conversation_id")
-  originatingTurnId      String                        @map("originating_turn_id")
-  originatingExecutionId String                        @unique @map("originating_execution_id")
-  status                 AssistantFinancialDraftStatus @default(PENDING_CONFIRMATION)
-  operation              String
-  transactionType        TransactionType               @map("transaction_type")
-  amount                 Decimal                       @db.Decimal(15, 2)
-  walletId               String                        @map("wallet_id")
+  id                      String                        @id @default(cuid())
+  userId                  String                        @map("user_id")
+  conversationId          String                        @map("conversation_id")
+  originatingTurnId       String                        @map("originating_turn_id")
+  originatingExecutionId  String                        @unique @map("originating_execution_id")
+  status                  AssistantFinancialDraftStatus @default(PENDING_CONFIRMATION)
+  operation               String
+  transactionType         TransactionType               @map("transaction_type")
+  revision                Int                           @default(0)
+  channelEditField        ChannelDraftEditField?        @map("channel_edit_field")
+  channelEditConnectionId String?                       @map("channel_edit_connection_id")
+  amount                  Decimal                       @db.Decimal(15, 2)
+  walletId                String                        @map("wallet_id")
   // Destination wallet for a TRANSFER draft. Null for INCOME/EXPENSE drafts.
-  toWalletId             String?                       @map("to_wallet_id")
+  toWalletId              String?                       @map("to_wallet_id")
   // Null for a TRANSFER draft (transfers never carry a category).
-  categoryId             String?                       @map("category_id")
-  transactionDate        DateTime                      @map("transaction_date")
-  description            String?
-  expiresAt              DateTime                      @map("expires_at")
-  committedAt            DateTime?                     @map("committed_at")
-  cancelledAt            DateTime?                     @map("cancelled_at")
-  failedAt               DateTime?                     @map("failed_at")
-  transactionId          String?                       @unique @map("transaction_id")
-  createdAt              DateTime                      @default(now()) @map("created_at")
-  updatedAt              DateTime                      @updatedAt @map("updated_at")
+  categoryId              String?                       @map("category_id")
+  transactionDate         DateTime                      @map("transaction_date")
+  description             String?
+  expiresAt               DateTime                      @map("expires_at")
+  committedAt             DateTime?                     @map("committed_at")
+  cancelledAt             DateTime?                     @map("cancelled_at")
+  failedAt                DateTime?                     @map("failed_at")
+  transactionId           String?                       @unique @map("transaction_id")
+  createdAt               DateTime                      @default(now()) @map("created_at")
+  updatedAt               DateTime                      @updatedAt @map("updated_at")
 
   user                 User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
   conversation         AssistantConversation        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -992,6 +1000,10 @@ enum ChannelCallbackInteractionType {
   CLARIFICATION_CANCEL
   DRAFT_CONFIRM
   DRAFT_CANCEL
+  DRAFT_EDIT_AMOUNT
+  DRAFT_EDIT_WALLET
+  DRAFT_SELECT_WALLET
+  DRAFT_RESUME_REVIEW
 }
 
 enum ChannelCallbackTokenStatus {
@@ -1018,6 +1030,7 @@ model ChannelCallbackToken {
   clarificationRequestId String?                        @map("clarification_request_id")
   clarificationOptionId  String?                        @map("clarification_option_id")
   financialDraftId       String?                        @map("financial_draft_id")
+  draftRevision          Int?                           @map("draft_revision")
   // Server-side-only material needed to invoke the authoritative service
   // (currently: the raw ClarificationOption token for CLARIFICATION_SELECT).
   // Never returned to Telegram — callback_data carries only this token's own

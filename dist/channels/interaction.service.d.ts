@@ -1,5 +1,5 @@
 import type { PrismaClient } from '../generated/prisma/client';
-import type { AssistantProviderRuntime } from '../assistant/provider-runtime';
+import type { AssistantProviderRuntime, EditedDraft } from '../assistant/provider-runtime';
 import type { ClaimedInboundJob } from './workers/claim';
 import { findCallbackTokenByRaw } from './callbackToken.service';
 import type { CallbackActionResult } from './interaction.types';
@@ -7,6 +7,7 @@ export interface ChannelInteractionDeps {
     readonly db: PrismaClient;
     readonly providerRuntime: AssistantProviderRuntime;
 }
+export declare function renderEditedDraft(db: PrismaClient, connectionId: string, conversationId: string, draft: EditedDraft): Promise<CallbackActionResult>;
 /**
  * Interprets an AssistantApplicationResult (from a callback-driven
  * clarification select/cancel, OR the very first message-path Assistant

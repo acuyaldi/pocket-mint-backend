@@ -1,7 +1,7 @@
 import { type PrismaClient } from '../../generated/prisma/client';
 import type { ChannelConnectionService } from '../connection.service';
 import type { ChannelLinkTokenService } from '../linkToken.service';
-import type { AssistantProviderRuntime } from '../../assistant/provider-runtime';
+import { type AssistantProviderRuntime } from '../../assistant/provider-runtime';
 import { type ClaimedInboundJob } from './claim';
 import type { ChannelWorkerConfig } from '../workerConfig';
 import type { TelegramClient } from '../../telegram/client';

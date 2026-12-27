@@ -15,6 +15,7 @@ const errors_1 = require("./errors");
 const effective_status_1 = require("./effective-status");
 const financial_draft_1 = require("./financial-draft");
 const renderer_1 = require("./renderer");
+const telegram_draft_editor_1 = require("./telegram-draft-editor");
 const CONFIRM_INTENT = 'transaction.create.confirm';
 const CANCEL_INTENT = 'transaction.create.cancel';
 /**
@@ -80,6 +81,8 @@ async function readConfirmationDraft(tx, userId, draftId, key) {
       d.transaction_date AS "transactionDate",
       d.description,
       d.expires_at AS "expiresAt",
+      d.revision,
+      d.channel_edit_field::text AS "channelEditField",
       (k.id IS NOT NULL) AS "hasKey",
       k.draft_id AS "keyDraftId",
       c.status::text AS "conversationStatus"
@@ -101,6 +104,7 @@ async function readConfirmationDraft(tx, userId, draftId, key) {
 }
 function createAssistantFinancialDraftService(db, transactions, deps, clock = () => new Date(), captureEvents) {
     const emit = captureEvents ?? (async () => undefined);
+    const telegramEditor = (0, telegram_draft_editor_1.createTelegramDraftEditor)(db, clock, emit);
     async function prepare(input) {
         const client = input.transaction ?? db;
         const isTransfer = input.type === 'TRANSFER';
@@ -155,7 +159,7 @@ function createAssistantFinancialDraftService(db, transactions, deps, clock = ()
             renderedText: (0, financial_draft_1.renderTransactionDraftPreview)(input, input.walletDisplayLabel, category?.name, input.merchantDisplayLabel, input.toWalletDisplayLabel),
         };
     }
-    async function confirm(userId, draftId, keyValue, correlationId, overrides) {
+    async function confirm(userId, draftId, keyValue, correlationId, overrides, expectedRevision) {
         const key = (0, financial_draft_1.validateIdempotencyKey)(keyValue);
         // Resolve deps lazily — supports deferred wiring to break the circular dependency with application service.
         const resolvedDeps = typeof deps === 'function' ? deps() : deps;
@@ -165,6 +169,10 @@ function createAssistantFinancialDraftService(db, transactions, deps, clock = ()
             const result = await db.$transaction(async (tx) => {
                 await tx.$queryRaw(client_1.Prisma.sql `SELECT pg_advisory_xact_lock(hashtextextended(${draftId}, 0))::text AS "lock"`);
                 const draft = await readConfirmationDraft(tx, userId, draftId, key);
+                if (expectedRevision !== undefined && draft.revision !== expectedRevision)
+                    throw errors_1.AssistantError.draftConflict('STALE_REVISION');
+                if (draft.status === 'PENDING_CONFIRMATION' && draft.channelEditField)
+                    throw errors_1.AssistantError.draftConflict('EDIT_IN_PROGRESS');
                 if (draft.status === 'COMMITTED' && draft.transactionId) {
                     return { ...committedResult(draft), idempotencyOutcome: 'replay' };
                 }
@@ -389,8 +397,8 @@ function createAssistantFinancialDraftService(db, transactions, deps, clock = ()
             throw error;
         }
     }
-    async function cancel(userId, draftId, correlationId) {
-        const result = await cancelInTransaction(userId, draftId, correlationId);
+    async function cancel(userId, draftId, correlationId, expectedRevision) {
+        const result = await cancelInTransaction(userId, draftId, correlationId, expectedRevision);
         // A fresh cancel carries turnId; a repeated cancel-of-cancelled does not.
         if (result.status === 'EXPIRED')
             await emit({ type: 'DRAFT_EXPIRED', entityId: draftId });
@@ -398,12 +406,14 @@ function createAssistantFinancialDraftService(db, transactions, deps, clock = ()
             await emit({ type: 'DRAFT_CANCELLED', entityId: draftId });
         return result;
     }
-    async function cancelInTransaction(userId, draftId, correlationId) {
+    async function cancelInTransaction(userId, draftId, correlationId, expectedRevision) {
         return db.$transaction(async (tx) => {
             await tx.$queryRaw(client_1.Prisma.sql `SELECT pg_advisory_xact_lock(hashtextextended(${draftId}, 0))::text AS "lock"`);
             let draft = await tx.assistantFinancialDraft.findFirst({ where: { id: draftId, userId } });
             if (!draft)
                 throw errors_1.AssistantError.draftNotFound();
+            if (expectedRevision !== undefined && draft.revision !== expectedRevision)
+                throw errors_1.AssistantError.draftConflict('STALE_REVISION');
             if (draft.status === 'CANCELLED')
                 return cancelledResult(draft);
             const now = clock();
@@ -434,7 +444,7 @@ function createAssistantFinancialDraftService(db, transactions, deps, clock = ()
             return cancelledResult(draft, turn.id);
         });
     }
-    return { prepare, confirm, cancel };
+    return { prepare, confirm, cancel, telegramEditor };
 }
 function committedResult(draft) {
     return { draftId: draft.id, status: 'COMMITTED', transactionId: draft.transactionId, conversationId: draft.conversationId };

@@ -176,7 +176,7 @@ describe('interaction.service — processCallback (security resolution)', () => 
     const { token } = await createCallbackToken(db, { connectionId: 'conn-1', conversationId: 'conv-1', interactionType: 'DRAFT_CONFIRM', financialDraftId: 'draft-1' });
     const result = await processCallback({ db, providerRuntime }, job({ text: token }), 'corr-1');
     expect(providerRuntime.confirmDraft).toHaveBeenCalledTimes(1);
-    expect(providerRuntime.confirmDraft).toHaveBeenCalledWith('user-1', 'draft-1', expect.any(String), 'corr-1');
+    expect(providerRuntime.confirmDraft).toHaveBeenCalledWith('user-1', 'draft-1', expect.any(String), 'corr-1', 0);
     expect(result).toMatchObject({
       terminalStatus: 'committed',
       replyText: 'Confirmed.',

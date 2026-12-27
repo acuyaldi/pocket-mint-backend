@@ -20,7 +20,11 @@ export type ChannelCallbackInteractionType =
   | 'CLARIFICATION_SELECT'
   | 'CLARIFICATION_CANCEL'
   | 'DRAFT_CONFIRM'
-  | 'DRAFT_CANCEL';
+  | 'DRAFT_CANCEL'
+  | 'DRAFT_EDIT_AMOUNT'
+  | 'DRAFT_EDIT_WALLET'
+  | 'DRAFT_SELECT_WALLET'
+  | 'DRAFT_RESUME_REVIEW';
 
 export interface CreateCallbackTokenInput {
   readonly connectionId: string;
@@ -29,6 +33,7 @@ export interface CreateCallbackTokenInput {
   readonly clarificationRequestId?: string;
   readonly clarificationOptionId?: string;
   readonly financialDraftId?: string;
+  readonly draftRevision?: number;
   /** Server-side-only; never returned alongside the plaintext token. */
   readonly actionSecret?: string;
 }
@@ -51,6 +56,7 @@ function callbackTokenData(input: CreateCallbackTokenInput, token: string, expir
     clarificationRequestId: input.clarificationRequestId ?? null,
     clarificationOptionId: input.clarificationOptionId ?? null,
     financialDraftId: input.financialDraftId ?? null,
+    draftRevision: input.draftRevision ?? null,
     actionSecret: input.actionSecret ?? null,
     expiresAt,
   };

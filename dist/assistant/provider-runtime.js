@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.recoverSingleExplicitIndonesianAmount = void 0;
 exports.createAssistantProviderRuntime = createAssistantProviderRuntime;
 const provider_capability_1 = require("./provider-capability");
 const provider_prompt_1 = require("./provider-prompt");
@@ -12,6 +13,8 @@ const errorCategory_1 = require("../utils/errorCategory");
 const rupiah_amount_recovery_1 = require("./rupiah-amount-recovery");
 const transaction_type_recovery_1 = require("./transaction-type-recovery");
 const capture_events_1 = require("./capture-events");
+var rupiah_amount_recovery_2 = require("./rupiah-amount-recovery");
+Object.defineProperty(exports, "recoverSingleExplicitIndonesianAmount", { enumerable: true, get: function () { return rupiah_amount_recovery_2.recoverSingleExplicitIndonesianAmount; } });
 function modelInputBytes(request) {
     return Buffer.byteLength(JSON.stringify({
         systemInstruction: request.systemInstruction,
@@ -294,15 +297,21 @@ function createAssistantProviderRuntime(deps) {
     function cancelClarification(userId, correlationId, clarificationId, conversationId) {
         return deps.application.cancelClarification(userId, correlationId, clarificationId, conversationId);
     }
-    function confirmDraft(userId, draftId, idempotencyKey, correlationId) {
-        return deps.financialDrafts.confirm(userId, draftId, idempotencyKey, correlationId);
+    function confirmDraft(userId, draftId, idempotencyKey, correlationId, revision = 0) {
+        return deps.financialDrafts.confirm(userId, draftId, idempotencyKey, correlationId, undefined, revision);
     }
-    function cancelDraft(userId, draftId, correlationId) {
-        return deps.financialDrafts.cancel(userId, draftId, correlationId);
+    function cancelDraft(userId, draftId, correlationId, revision = 0) {
+        return deps.financialDrafts.cancel(userId, draftId, correlationId, revision);
+    }
+    function findTelegramDraftEdit(...args) {
+        return deps.financialDrafts.telegramEditor.pending(...args);
+    }
+    function editTelegramDraft(...args) {
+        return deps.financialDrafts.telegramEditor.edit(...args);
     }
     function getAssistantState(userId, conversationId) {
         return deps.application.getAssistantState(userId, conversationId);
     }
-    return { sendMessage, selectClarification, cancelClarification, confirmDraft, cancelDraft, getAssistantState };
+    return { sendMessage, selectClarification, cancelClarification, confirmDraft, cancelDraft, getAssistantState, findTelegramDraftEdit, editTelegramDraft };
 }
 //# sourceMappingURL=provider-runtime.js.map

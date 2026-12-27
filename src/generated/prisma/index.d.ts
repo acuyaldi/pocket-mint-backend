@@ -247,6 +247,14 @@ export const AssistantClarificationStatus: {
 export type AssistantClarificationStatus = (typeof AssistantClarificationStatus)[keyof typeof AssistantClarificationStatus]
 
 
+export const ChannelDraftEditField: {
+  AMOUNT: 'AMOUNT',
+  WALLET: 'WALLET'
+};
+
+export type ChannelDraftEditField = (typeof ChannelDraftEditField)[keyof typeof ChannelDraftEditField]
+
+
 export const AssistantCaptureEventType: {
   CLARIFICATION_REQUESTED: 'CLARIFICATION_REQUESTED',
   CLARIFICATION_RESOLVED: 'CLARIFICATION_RESOLVED',
@@ -441,7 +449,11 @@ export const ChannelCallbackInteractionType: {
   CLARIFICATION_SELECT: 'CLARIFICATION_SELECT',
   CLARIFICATION_CANCEL: 'CLARIFICATION_CANCEL',
   DRAFT_CONFIRM: 'DRAFT_CONFIRM',
-  DRAFT_CANCEL: 'DRAFT_CANCEL'
+  DRAFT_CANCEL: 'DRAFT_CANCEL',
+  DRAFT_EDIT_AMOUNT: 'DRAFT_EDIT_AMOUNT',
+  DRAFT_EDIT_WALLET: 'DRAFT_EDIT_WALLET',
+  DRAFT_SELECT_WALLET: 'DRAFT_SELECT_WALLET',
+  DRAFT_RESUME_REVIEW: 'DRAFT_RESUME_REVIEW'
 };
 
 export type ChannelCallbackInteractionType = (typeof ChannelCallbackInteractionType)[keyof typeof ChannelCallbackInteractionType]
@@ -494,6 +506,10 @@ export const AssistantFinancialDraftStatus: typeof $Enums.AssistantFinancialDraf
 export type AssistantClarificationStatus = $Enums.AssistantClarificationStatus
 
 export const AssistantClarificationStatus: typeof $Enums.AssistantClarificationStatus
+
+export type ChannelDraftEditField = $Enums.ChannelDraftEditField
+
+export const ChannelDraftEditField: typeof $Enums.ChannelDraftEditField
 
 export type AssistantCaptureEventType = $Enums.AssistantCaptureEventType
 
@@ -9662,10 +9678,12 @@ export namespace Prisma {
   }
 
   export type AssistantFinancialDraftAvgAggregateOutputType = {
+    revision: number | null
     amount: Decimal | null
   }
 
   export type AssistantFinancialDraftSumAggregateOutputType = {
+    revision: number | null
     amount: Decimal | null
   }
 
@@ -9678,6 +9696,9 @@ export namespace Prisma {
     status: $Enums.AssistantFinancialDraftStatus | null
     operation: string | null
     transactionType: $Enums.TransactionType | null
+    revision: number | null
+    channelEditField: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId: string | null
     amount: Decimal | null
     walletId: string | null
     toWalletId: string | null
@@ -9702,6 +9723,9 @@ export namespace Prisma {
     status: $Enums.AssistantFinancialDraftStatus | null
     operation: string | null
     transactionType: $Enums.TransactionType | null
+    revision: number | null
+    channelEditField: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId: string | null
     amount: Decimal | null
     walletId: string | null
     toWalletId: string | null
@@ -9726,6 +9750,9 @@ export namespace Prisma {
     status: number
     operation: number
     transactionType: number
+    revision: number
+    channelEditField: number
+    channelEditConnectionId: number
     amount: number
     walletId: number
     toWalletId: number
@@ -9744,10 +9771,12 @@ export namespace Prisma {
 
 
   export type AssistantFinancialDraftAvgAggregateInputType = {
+    revision?: true
     amount?: true
   }
 
   export type AssistantFinancialDraftSumAggregateInputType = {
+    revision?: true
     amount?: true
   }
 
@@ -9760,6 +9789,9 @@ export namespace Prisma {
     status?: true
     operation?: true
     transactionType?: true
+    revision?: true
+    channelEditField?: true
+    channelEditConnectionId?: true
     amount?: true
     walletId?: true
     toWalletId?: true
@@ -9784,6 +9816,9 @@ export namespace Prisma {
     status?: true
     operation?: true
     transactionType?: true
+    revision?: true
+    channelEditField?: true
+    channelEditConnectionId?: true
     amount?: true
     walletId?: true
     toWalletId?: true
@@ -9808,6 +9843,9 @@ export namespace Prisma {
     status?: true
     operation?: true
     transactionType?: true
+    revision?: true
+    channelEditField?: true
+    channelEditConnectionId?: true
     amount?: true
     walletId?: true
     toWalletId?: true
@@ -9919,6 +9957,9 @@ export namespace Prisma {
     status: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision: number
+    channelEditField: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId: string | null
     amount: Decimal
     walletId: string
     toWalletId: string | null
@@ -9962,6 +10003,9 @@ export namespace Prisma {
     status?: boolean
     operation?: boolean
     transactionType?: boolean
+    revision?: boolean
+    channelEditField?: boolean
+    channelEditConnectionId?: boolean
     amount?: boolean
     walletId?: boolean
     toWalletId?: boolean
@@ -9993,6 +10037,9 @@ export namespace Prisma {
     status?: boolean
     operation?: boolean
     transactionType?: boolean
+    revision?: boolean
+    channelEditField?: boolean
+    channelEditConnectionId?: boolean
     amount?: boolean
     walletId?: boolean
     toWalletId?: boolean
@@ -10022,6 +10069,9 @@ export namespace Prisma {
     status?: boolean
     operation?: boolean
     transactionType?: boolean
+    revision?: boolean
+    channelEditField?: boolean
+    channelEditConnectionId?: boolean
     amount?: boolean
     walletId?: boolean
     toWalletId?: boolean
@@ -10051,6 +10101,9 @@ export namespace Prisma {
     status?: boolean
     operation?: boolean
     transactionType?: boolean
+    revision?: boolean
+    channelEditField?: boolean
+    channelEditConnectionId?: boolean
     amount?: boolean
     walletId?: boolean
     toWalletId?: boolean
@@ -10066,7 +10119,7 @@ export namespace Prisma {
     updatedAt?: boolean
   }
 
-  export type AssistantFinancialDraftOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "userId" | "conversationId" | "originatingTurnId" | "originatingExecutionId" | "status" | "operation" | "transactionType" | "amount" | "walletId" | "toWalletId" | "categoryId" | "transactionDate" | "description" | "expiresAt" | "committedAt" | "cancelledAt" | "failedAt" | "transactionId" | "createdAt" | "updatedAt", ExtArgs["result"]["assistantFinancialDraft"]>
+  export type AssistantFinancialDraftOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "userId" | "conversationId" | "originatingTurnId" | "originatingExecutionId" | "status" | "operation" | "transactionType" | "revision" | "channelEditField" | "channelEditConnectionId" | "amount" | "walletId" | "toWalletId" | "categoryId" | "transactionDate" | "description" | "expiresAt" | "committedAt" | "cancelledAt" | "failedAt" | "transactionId" | "createdAt" | "updatedAt", ExtArgs["result"]["assistantFinancialDraft"]>
   export type AssistantFinancialDraftInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     user?: boolean | UserDefaultArgs<ExtArgs>
     conversation?: boolean | AssistantConversationDefaultArgs<ExtArgs>
@@ -10110,6 +10163,9 @@ export namespace Prisma {
       status: $Enums.AssistantFinancialDraftStatus
       operation: string
       transactionType: $Enums.TransactionType
+      revision: number
+      channelEditField: $Enums.ChannelDraftEditField | null
+      channelEditConnectionId: string | null
       amount: Prisma.Decimal
       walletId: string
       toWalletId: string | null
@@ -10560,6 +10616,9 @@ export namespace Prisma {
     readonly status: FieldRef<"AssistantFinancialDraft", 'AssistantFinancialDraftStatus'>
     readonly operation: FieldRef<"AssistantFinancialDraft", 'String'>
     readonly transactionType: FieldRef<"AssistantFinancialDraft", 'TransactionType'>
+    readonly revision: FieldRef<"AssistantFinancialDraft", 'Int'>
+    readonly channelEditField: FieldRef<"AssistantFinancialDraft", 'ChannelDraftEditField'>
+    readonly channelEditConnectionId: FieldRef<"AssistantFinancialDraft", 'String'>
     readonly amount: FieldRef<"AssistantFinancialDraft", 'Decimal'>
     readonly walletId: FieldRef<"AssistantFinancialDraft", 'String'>
     readonly toWalletId: FieldRef<"AssistantFinancialDraft", 'String'>
@@ -35823,8 +35882,18 @@ export namespace Prisma {
 
   export type AggregateChannelCallbackToken = {
     _count: ChannelCallbackTokenCountAggregateOutputType | null
+    _avg: ChannelCallbackTokenAvgAggregateOutputType | null
+    _sum: ChannelCallbackTokenSumAggregateOutputType | null
     _min: ChannelCallbackTokenMinAggregateOutputType | null
     _max: ChannelCallbackTokenMaxAggregateOutputType | null
+  }
+
+  export type ChannelCallbackTokenAvgAggregateOutputType = {
+    draftRevision: number | null
+  }
+
+  export type ChannelCallbackTokenSumAggregateOutputType = {
+    draftRevision: number | null
   }
 
   export type ChannelCallbackTokenMinAggregateOutputType = {
@@ -35837,6 +35906,7 @@ export namespace Prisma {
     clarificationRequestId: string | null
     clarificationOptionId: string | null
     financialDraftId: string | null
+    draftRevision: number | null
     actionSecret: string | null
     status: $Enums.ChannelCallbackTokenStatus | null
     expiresAt: Date | null
@@ -35855,6 +35925,7 @@ export namespace Prisma {
     clarificationRequestId: string | null
     clarificationOptionId: string | null
     financialDraftId: string | null
+    draftRevision: number | null
     actionSecret: string | null
     status: $Enums.ChannelCallbackTokenStatus | null
     expiresAt: Date | null
@@ -35873,6 +35944,7 @@ export namespace Prisma {
     clarificationRequestId: number
     clarificationOptionId: number
     financialDraftId: number
+    draftRevision: number
     actionSecret: number
     status: number
     expiresAt: number
@@ -35882,6 +35954,14 @@ export namespace Prisma {
     _all: number
   }
 
+
+  export type ChannelCallbackTokenAvgAggregateInputType = {
+    draftRevision?: true
+  }
+
+  export type ChannelCallbackTokenSumAggregateInputType = {
+    draftRevision?: true
+  }
 
   export type ChannelCallbackTokenMinAggregateInputType = {
     id?: true
@@ -35893,6 +35973,7 @@ export namespace Prisma {
     clarificationRequestId?: true
     clarificationOptionId?: true
     financialDraftId?: true
+    draftRevision?: true
     actionSecret?: true
     status?: true
     expiresAt?: true
@@ -35911,6 +35992,7 @@ export namespace Prisma {
     clarificationRequestId?: true
     clarificationOptionId?: true
     financialDraftId?: true
+    draftRevision?: true
     actionSecret?: true
     status?: true
     expiresAt?: true
@@ -35929,6 +36011,7 @@ export namespace Prisma {
     clarificationRequestId?: true
     clarificationOptionId?: true
     financialDraftId?: true
+    draftRevision?: true
     actionSecret?: true
     status?: true
     expiresAt?: true
@@ -35976,6 +36059,18 @@ export namespace Prisma {
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
      *
+     * Select which fields to average
+    **/
+    _avg?: ChannelCallbackTokenAvgAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     *
+     * Select which fields to sum
+    **/
+    _sum?: ChannelCallbackTokenSumAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     *
      * Select which fields to find the minimum value
     **/
     _min?: ChannelCallbackTokenMinAggregateInputType
@@ -36006,6 +36101,8 @@ export namespace Prisma {
     take?: number
     skip?: number
     _count?: ChannelCallbackTokenCountAggregateInputType | true
+    _avg?: ChannelCallbackTokenAvgAggregateInputType
+    _sum?: ChannelCallbackTokenSumAggregateInputType
     _min?: ChannelCallbackTokenMinAggregateInputType
     _max?: ChannelCallbackTokenMaxAggregateInputType
   }
@@ -36020,6 +36117,7 @@ export namespace Prisma {
     clarificationRequestId: string | null
     clarificationOptionId: string | null
     financialDraftId: string | null
+    draftRevision: number | null
     actionSecret: string | null
     status: $Enums.ChannelCallbackTokenStatus
     expiresAt: Date
@@ -36027,6 +36125,8 @@ export namespace Prisma {
     createdAt: Date
     updatedAt: Date
     _count: ChannelCallbackTokenCountAggregateOutputType | null
+    _avg: ChannelCallbackTokenAvgAggregateOutputType | null
+    _sum: ChannelCallbackTokenSumAggregateOutputType | null
     _min: ChannelCallbackTokenMinAggregateOutputType | null
     _max: ChannelCallbackTokenMaxAggregateOutputType | null
   }
@@ -36055,6 +36155,7 @@ export namespace Prisma {
     clarificationRequestId?: boolean
     clarificationOptionId?: boolean
     financialDraftId?: boolean
+    draftRevision?: boolean
     actionSecret?: boolean
     status?: boolean
     expiresAt?: boolean
@@ -36076,6 +36177,7 @@ export namespace Prisma {
     clarificationRequestId?: boolean
     clarificationOptionId?: boolean
     financialDraftId?: boolean
+    draftRevision?: boolean
     actionSecret?: boolean
     status?: boolean
     expiresAt?: boolean
@@ -36095,6 +36197,7 @@ export namespace Prisma {
     clarificationRequestId?: boolean
     clarificationOptionId?: boolean
     financialDraftId?: boolean
+    draftRevision?: boolean
     actionSecret?: boolean
     status?: boolean
     expiresAt?: boolean
@@ -36114,6 +36217,7 @@ export namespace Prisma {
     clarificationRequestId?: boolean
     clarificationOptionId?: boolean
     financialDraftId?: boolean
+    draftRevision?: boolean
     actionSecret?: boolean
     status?: boolean
     expiresAt?: boolean
@@ -36122,7 +36226,7 @@ export namespace Prisma {
     updatedAt?: boolean
   }
 
-  export type ChannelCallbackTokenOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "provider" | "tokenDigest" | "connectionId" | "conversationId" | "interactionType" | "clarificationRequestId" | "clarificationOptionId" | "financialDraftId" | "actionSecret" | "status" | "expiresAt" | "consumedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["channelCallbackToken"]>
+  export type ChannelCallbackTokenOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "provider" | "tokenDigest" | "connectionId" | "conversationId" | "interactionType" | "clarificationRequestId" | "clarificationOptionId" | "financialDraftId" | "draftRevision" | "actionSecret" | "status" | "expiresAt" | "consumedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["channelCallbackToken"]>
   export type ChannelCallbackTokenInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     connection?: boolean | ChannelConnectionDefaultArgs<ExtArgs>
     operations?: boolean | ChannelCallbackToken$operationsArgs<ExtArgs>
@@ -36151,6 +36255,7 @@ export namespace Prisma {
       clarificationRequestId: string | null
       clarificationOptionId: string | null
       financialDraftId: string | null
+      draftRevision: number | null
       actionSecret: string | null
       status: $Enums.ChannelCallbackTokenStatus
       expiresAt: Date
@@ -36591,6 +36696,7 @@ export namespace Prisma {
     readonly clarificationRequestId: FieldRef<"ChannelCallbackToken", 'String'>
     readonly clarificationOptionId: FieldRef<"ChannelCallbackToken", 'String'>
     readonly financialDraftId: FieldRef<"ChannelCallbackToken", 'String'>
+    readonly draftRevision: FieldRef<"ChannelCallbackToken", 'Int'>
     readonly actionSecret: FieldRef<"ChannelCallbackToken", 'String'>
     readonly status: FieldRef<"ChannelCallbackToken", 'ChannelCallbackTokenStatus'>
     readonly expiresAt: FieldRef<"ChannelCallbackToken", 'DateTime'>
@@ -38251,6 +38357,9 @@ export namespace Prisma {
     status: 'status',
     operation: 'operation',
     transactionType: 'transactionType',
+    revision: 'revision',
+    channelEditField: 'channelEditField',
+    channelEditConnectionId: 'channelEditConnectionId',
     amount: 'amount',
     walletId: 'walletId',
     toWalletId: 'toWalletId',
@@ -38658,6 +38767,7 @@ export namespace Prisma {
     clarificationRequestId: 'clarificationRequestId',
     clarificationOptionId: 'clarificationOptionId',
     financialDraftId: 'financialDraftId',
+    draftRevision: 'draftRevision',
     actionSecret: 'actionSecret',
     status: 'status',
     expiresAt: 'expiresAt',
@@ -38862,6 +38972,34 @@ export namespace Prisma {
 
 
   /**
+   * Reference to a field of type 'Int'
+   */
+  export type IntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int'>
+
+
+
+  /**
+   * Reference to a field of type 'Int[]'
+   */
+  export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int[]'>
+
+
+
+  /**
+   * Reference to a field of type 'ChannelDraftEditField'
+   */
+  export type EnumChannelDraftEditFieldFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'ChannelDraftEditField'>
+
+
+
+  /**
+   * Reference to a field of type 'ChannelDraftEditField[]'
+   */
+  export type ListEnumChannelDraftEditFieldFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'ChannelDraftEditField[]'>
+
+
+
+  /**
    * Reference to a field of type 'Decimal'
    */
   export type DecimalFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Decimal'>
@@ -38886,20 +39024,6 @@ export namespace Prisma {
    * Reference to a field of type 'AssistantCaptureEventType[]'
    */
   export type ListEnumAssistantCaptureEventTypeFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'AssistantCaptureEventType[]'>
-
-
-
-  /**
-   * Reference to a field of type 'Int'
-   */
-  export type IntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int'>
-
-
-
-  /**
-   * Reference to a field of type 'Int[]'
-   */
-  export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Int[]'>
 
 
 
@@ -39647,6 +39771,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFilter<"AssistantFinancialDraft"> | $Enums.AssistantFinancialDraftStatus
     operation?: StringFilter<"AssistantFinancialDraft"> | string
     transactionType?: EnumTransactionTypeFilter<"AssistantFinancialDraft"> | $Enums.TransactionType
+    revision?: IntFilter<"AssistantFinancialDraft"> | number
+    channelEditField?: EnumChannelDraftEditFieldNullableFilter<"AssistantFinancialDraft"> | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: StringNullableFilter<"AssistantFinancialDraft"> | string | null
     amount?: DecimalFilter<"AssistantFinancialDraft"> | Decimal | DecimalJsLike | number | string
     walletId?: StringFilter<"AssistantFinancialDraft"> | string
     toWalletId?: StringNullableFilter<"AssistantFinancialDraft"> | string | null
@@ -39677,6 +39804,9 @@ export namespace Prisma {
     status?: SortOrder
     operation?: SortOrder
     transactionType?: SortOrder
+    revision?: SortOrder
+    channelEditField?: SortOrderInput | SortOrder
+    channelEditConnectionId?: SortOrderInput | SortOrder
     amount?: SortOrder
     walletId?: SortOrder
     toWalletId?: SortOrderInput | SortOrder
@@ -39711,6 +39841,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFilter<"AssistantFinancialDraft"> | $Enums.AssistantFinancialDraftStatus
     operation?: StringFilter<"AssistantFinancialDraft"> | string
     transactionType?: EnumTransactionTypeFilter<"AssistantFinancialDraft"> | $Enums.TransactionType
+    revision?: IntFilter<"AssistantFinancialDraft"> | number
+    channelEditField?: EnumChannelDraftEditFieldNullableFilter<"AssistantFinancialDraft"> | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: StringNullableFilter<"AssistantFinancialDraft"> | string | null
     amount?: DecimalFilter<"AssistantFinancialDraft"> | Decimal | DecimalJsLike | number | string
     walletId?: StringFilter<"AssistantFinancialDraft"> | string
     toWalletId?: StringNullableFilter<"AssistantFinancialDraft"> | string | null
@@ -39740,6 +39873,9 @@ export namespace Prisma {
     status?: SortOrder
     operation?: SortOrder
     transactionType?: SortOrder
+    revision?: SortOrder
+    channelEditField?: SortOrderInput | SortOrder
+    channelEditConnectionId?: SortOrderInput | SortOrder
     amount?: SortOrder
     walletId?: SortOrder
     toWalletId?: SortOrderInput | SortOrder
@@ -39772,6 +39908,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusWithAggregatesFilter<"AssistantFinancialDraft"> | $Enums.AssistantFinancialDraftStatus
     operation?: StringWithAggregatesFilter<"AssistantFinancialDraft"> | string
     transactionType?: EnumTransactionTypeWithAggregatesFilter<"AssistantFinancialDraft"> | $Enums.TransactionType
+    revision?: IntWithAggregatesFilter<"AssistantFinancialDraft"> | number
+    channelEditField?: EnumChannelDraftEditFieldNullableWithAggregatesFilter<"AssistantFinancialDraft"> | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: StringNullableWithAggregatesFilter<"AssistantFinancialDraft"> | string | null
     amount?: DecimalWithAggregatesFilter<"AssistantFinancialDraft"> | Decimal | DecimalJsLike | number | string
     walletId?: StringWithAggregatesFilter<"AssistantFinancialDraft"> | string
     toWalletId?: StringNullableWithAggregatesFilter<"AssistantFinancialDraft"> | string | null
@@ -41855,6 +41994,7 @@ export namespace Prisma {
     clarificationRequestId?: StringNullableFilter<"ChannelCallbackToken"> | string | null
     clarificationOptionId?: StringNullableFilter<"ChannelCallbackToken"> | string | null
     financialDraftId?: StringNullableFilter<"ChannelCallbackToken"> | string | null
+    draftRevision?: IntNullableFilter<"ChannelCallbackToken"> | number | null
     actionSecret?: StringNullableFilter<"ChannelCallbackToken"> | string | null
     status?: EnumChannelCallbackTokenStatusFilter<"ChannelCallbackToken"> | $Enums.ChannelCallbackTokenStatus
     expiresAt?: DateTimeFilter<"ChannelCallbackToken"> | Date | string
@@ -41875,6 +42015,7 @@ export namespace Prisma {
     clarificationRequestId?: SortOrderInput | SortOrder
     clarificationOptionId?: SortOrderInput | SortOrder
     financialDraftId?: SortOrderInput | SortOrder
+    draftRevision?: SortOrderInput | SortOrder
     actionSecret?: SortOrderInput | SortOrder
     status?: SortOrder
     expiresAt?: SortOrder
@@ -41899,6 +42040,7 @@ export namespace Prisma {
     clarificationRequestId?: StringNullableFilter<"ChannelCallbackToken"> | string | null
     clarificationOptionId?: StringNullableFilter<"ChannelCallbackToken"> | string | null
     financialDraftId?: StringNullableFilter<"ChannelCallbackToken"> | string | null
+    draftRevision?: IntNullableFilter<"ChannelCallbackToken"> | number | null
     actionSecret?: StringNullableFilter<"ChannelCallbackToken"> | string | null
     status?: EnumChannelCallbackTokenStatusFilter<"ChannelCallbackToken"> | $Enums.ChannelCallbackTokenStatus
     expiresAt?: DateTimeFilter<"ChannelCallbackToken"> | Date | string
@@ -41919,6 +42061,7 @@ export namespace Prisma {
     clarificationRequestId?: SortOrderInput | SortOrder
     clarificationOptionId?: SortOrderInput | SortOrder
     financialDraftId?: SortOrderInput | SortOrder
+    draftRevision?: SortOrderInput | SortOrder
     actionSecret?: SortOrderInput | SortOrder
     status?: SortOrder
     expiresAt?: SortOrder
@@ -41926,8 +42069,10 @@ export namespace Prisma {
     createdAt?: SortOrder
     updatedAt?: SortOrder
     _count?: ChannelCallbackTokenCountOrderByAggregateInput
+    _avg?: ChannelCallbackTokenAvgOrderByAggregateInput
     _max?: ChannelCallbackTokenMaxOrderByAggregateInput
     _min?: ChannelCallbackTokenMinOrderByAggregateInput
+    _sum?: ChannelCallbackTokenSumOrderByAggregateInput
   }
 
   export type ChannelCallbackTokenScalarWhereWithAggregatesInput = {
@@ -41943,6 +42088,7 @@ export namespace Prisma {
     clarificationRequestId?: StringNullableWithAggregatesFilter<"ChannelCallbackToken"> | string | null
     clarificationOptionId?: StringNullableWithAggregatesFilter<"ChannelCallbackToken"> | string | null
     financialDraftId?: StringNullableWithAggregatesFilter<"ChannelCallbackToken"> | string | null
+    draftRevision?: IntNullableWithAggregatesFilter<"ChannelCallbackToken"> | number | null
     actionSecret?: StringNullableWithAggregatesFilter<"ChannelCallbackToken"> | string | null
     status?: EnumChannelCallbackTokenStatusWithAggregatesFilter<"ChannelCallbackToken"> | $Enums.ChannelCallbackTokenStatus
     expiresAt?: DateTimeWithAggregatesFilter<"ChannelCallbackToken"> | Date | string
@@ -42454,6 +42600,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -42483,6 +42632,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -42504,6 +42656,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -42533,6 +42688,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -42558,6 +42716,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -42578,6 +42739,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -42601,6 +42765,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -44902,6 +45069,7 @@ export namespace Prisma {
     clarificationRequestId?: string | null
     clarificationOptionId?: string | null
     financialDraftId?: string | null
+    draftRevision?: number | null
     actionSecret?: string | null
     status?: $Enums.ChannelCallbackTokenStatus
     expiresAt: Date | string
@@ -44922,6 +45090,7 @@ export namespace Prisma {
     clarificationRequestId?: string | null
     clarificationOptionId?: string | null
     financialDraftId?: string | null
+    draftRevision?: number | null
     actionSecret?: string | null
     status?: $Enums.ChannelCallbackTokenStatus
     expiresAt: Date | string
@@ -44940,6 +45109,7 @@ export namespace Prisma {
     clarificationRequestId?: NullableStringFieldUpdateOperationsInput | string | null
     clarificationOptionId?: NullableStringFieldUpdateOperationsInput | string | null
     financialDraftId?: NullableStringFieldUpdateOperationsInput | string | null
+    draftRevision?: NullableIntFieldUpdateOperationsInput | number | null
     actionSecret?: NullableStringFieldUpdateOperationsInput | string | null
     status?: EnumChannelCallbackTokenStatusFieldUpdateOperationsInput | $Enums.ChannelCallbackTokenStatus
     expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -44960,6 +45130,7 @@ export namespace Prisma {
     clarificationRequestId?: NullableStringFieldUpdateOperationsInput | string | null
     clarificationOptionId?: NullableStringFieldUpdateOperationsInput | string | null
     financialDraftId?: NullableStringFieldUpdateOperationsInput | string | null
+    draftRevision?: NullableIntFieldUpdateOperationsInput | number | null
     actionSecret?: NullableStringFieldUpdateOperationsInput | string | null
     status?: EnumChannelCallbackTokenStatusFieldUpdateOperationsInput | $Enums.ChannelCallbackTokenStatus
     expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -44979,6 +45150,7 @@ export namespace Prisma {
     clarificationRequestId?: string | null
     clarificationOptionId?: string | null
     financialDraftId?: string | null
+    draftRevision?: number | null
     actionSecret?: string | null
     status?: $Enums.ChannelCallbackTokenStatus
     expiresAt: Date | string
@@ -44996,6 +45168,7 @@ export namespace Prisma {
     clarificationRequestId?: NullableStringFieldUpdateOperationsInput | string | null
     clarificationOptionId?: NullableStringFieldUpdateOperationsInput | string | null
     financialDraftId?: NullableStringFieldUpdateOperationsInput | string | null
+    draftRevision?: NullableIntFieldUpdateOperationsInput | number | null
     actionSecret?: NullableStringFieldUpdateOperationsInput | string | null
     status?: EnumChannelCallbackTokenStatusFieldUpdateOperationsInput | $Enums.ChannelCallbackTokenStatus
     expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -45014,6 +45187,7 @@ export namespace Prisma {
     clarificationRequestId?: NullableStringFieldUpdateOperationsInput | string | null
     clarificationOptionId?: NullableStringFieldUpdateOperationsInput | string | null
     financialDraftId?: NullableStringFieldUpdateOperationsInput | string | null
+    draftRevision?: NullableIntFieldUpdateOperationsInput | number | null
     actionSecret?: NullableStringFieldUpdateOperationsInput | string | null
     status?: EnumChannelCallbackTokenStatusFieldUpdateOperationsInput | $Enums.ChannelCallbackTokenStatus
     expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -45650,6 +45824,24 @@ export namespace Prisma {
     not?: NestedEnumTransactionTypeFilter<$PrismaModel> | $Enums.TransactionType
   }
 
+  export type IntFilter<$PrismaModel = never> = {
+    equals?: number | IntFieldRefInput<$PrismaModel>
+    in?: number[] | ListIntFieldRefInput<$PrismaModel>
+    notIn?: number[] | ListIntFieldRefInput<$PrismaModel>
+    lt?: number | IntFieldRefInput<$PrismaModel>
+    lte?: number | IntFieldRefInput<$PrismaModel>
+    gt?: number | IntFieldRefInput<$PrismaModel>
+    gte?: number | IntFieldRefInput<$PrismaModel>
+    not?: NestedIntFilter<$PrismaModel> | number
+  }
+
+  export type EnumChannelDraftEditFieldNullableFilter<$PrismaModel = never> = {
+    equals?: $Enums.ChannelDraftEditField | EnumChannelDraftEditFieldFieldRefInput<$PrismaModel> | null
+    in?: $Enums.ChannelDraftEditField[] | ListEnumChannelDraftEditFieldFieldRefInput<$PrismaModel> | null
+    notIn?: $Enums.ChannelDraftEditField[] | ListEnumChannelDraftEditFieldFieldRefInput<$PrismaModel> | null
+    not?: NestedEnumChannelDraftEditFieldNullableFilter<$PrismaModel> | $Enums.ChannelDraftEditField | null
+  }
+
   export type DecimalFilter<$PrismaModel = never> = {
     equals?: Decimal | DecimalJsLike | number | string | DecimalFieldRefInput<$PrismaModel>
     in?: Decimal[] | DecimalJsLike[] | number[] | string[] | ListDecimalFieldRefInput<$PrismaModel>
@@ -45680,6 +45872,9 @@ export namespace Prisma {
     status?: SortOrder
     operation?: SortOrder
     transactionType?: SortOrder
+    revision?: SortOrder
+    channelEditField?: SortOrder
+    channelEditConnectionId?: SortOrder
     amount?: SortOrder
     walletId?: SortOrder
     toWalletId?: SortOrder
@@ -45696,6 +45891,7 @@ export namespace Prisma {
   }
 
   export type AssistantFinancialDraftAvgOrderByAggregateInput = {
+    revision?: SortOrder
     amount?: SortOrder
   }
 
@@ -45708,6 +45904,9 @@ export namespace Prisma {
     status?: SortOrder
     operation?: SortOrder
     transactionType?: SortOrder
+    revision?: SortOrder
+    channelEditField?: SortOrder
+    channelEditConnectionId?: SortOrder
     amount?: SortOrder
     walletId?: SortOrder
     toWalletId?: SortOrder
@@ -45732,6 +45931,9 @@ export namespace Prisma {
     status?: SortOrder
     operation?: SortOrder
     transactionType?: SortOrder
+    revision?: SortOrder
+    channelEditField?: SortOrder
+    channelEditConnectionId?: SortOrder
     amount?: SortOrder
     walletId?: SortOrder
     toWalletId?: SortOrder
@@ -45748,6 +45950,7 @@ export namespace Prisma {
   }
 
   export type AssistantFinancialDraftSumOrderByAggregateInput = {
+    revision?: SortOrder
     amount?: SortOrder
   }
 
@@ -45771,6 +45974,32 @@ export namespace Prisma {
     _max?: NestedEnumTransactionTypeFilter<$PrismaModel>
   }
 
+  export type IntWithAggregatesFilter<$PrismaModel = never> = {
+    equals?: number | IntFieldRefInput<$PrismaModel>
+    in?: number[] | ListIntFieldRefInput<$PrismaModel>
+    notIn?: number[] | ListIntFieldRefInput<$PrismaModel>
+    lt?: number | IntFieldRefInput<$PrismaModel>
+    lte?: number | IntFieldRefInput<$PrismaModel>
+    gt?: number | IntFieldRefInput<$PrismaModel>
+    gte?: number | IntFieldRefInput<$PrismaModel>
+    not?: NestedIntWithAggregatesFilter<$PrismaModel> | number
+    _count?: NestedIntFilter<$PrismaModel>
+    _avg?: NestedFloatFilter<$PrismaModel>
+    _sum?: NestedIntFilter<$PrismaModel>
+    _min?: NestedIntFilter<$PrismaModel>
+    _max?: NestedIntFilter<$PrismaModel>
+  }
+
+  export type EnumChannelDraftEditFieldNullableWithAggregatesFilter<$PrismaModel = never> = {
+    equals?: $Enums.ChannelDraftEditField | EnumChannelDraftEditFieldFieldRefInput<$PrismaModel> | null
+    in?: $Enums.ChannelDraftEditField[] | ListEnumChannelDraftEditFieldFieldRefInput<$PrismaModel> | null
+    notIn?: $Enums.ChannelDraftEditField[] | ListEnumChannelDraftEditFieldFieldRefInput<$PrismaModel> | null
+    not?: NestedEnumChannelDraftEditFieldNullableWithAggregatesFilter<$PrismaModel> | $Enums.ChannelDraftEditField | null
+    _count?: NestedIntNullableFilter<$PrismaModel>
+    _min?: NestedEnumChannelDraftEditFieldNullableFilter<$PrismaModel>
+    _max?: NestedEnumChannelDraftEditFieldNullableFilter<$PrismaModel>
+  }
+
   export type DecimalWithAggregatesFilter<$PrismaModel = never> = {
     equals?: Decimal | DecimalJsLike | number | string | DecimalFieldRefInput<$PrismaModel>
     in?: Decimal[] | DecimalJsLike[] | number[] | string[] | ListDecimalFieldRefInput<$PrismaModel>
@@ -45792,17 +46021,6 @@ export namespace Prisma {
     in?: $Enums.AssistantCaptureEventType[] | ListEnumAssistantCaptureEventTypeFieldRefInput<$PrismaModel>
     notIn?: $Enums.AssistantCaptureEventType[] | ListEnumAssistantCaptureEventTypeFieldRefInput<$PrismaModel>
     not?: NestedEnumAssistantCaptureEventTypeFilter<$PrismaModel> | $Enums.AssistantCaptureEventType
-  }
-
-  export type IntFilter<$PrismaModel = never> = {
-    equals?: number | IntFieldRefInput<$PrismaModel>
-    in?: number[] | ListIntFieldRefInput<$PrismaModel>
-    notIn?: number[] | ListIntFieldRefInput<$PrismaModel>
-    lt?: number | IntFieldRefInput<$PrismaModel>
-    lte?: number | IntFieldRefInput<$PrismaModel>
-    gt?: number | IntFieldRefInput<$PrismaModel>
-    gte?: number | IntFieldRefInput<$PrismaModel>
-    not?: NestedIntFilter<$PrismaModel> | number
   }
 
   export type EnumAssistantCaptureFieldNullableListFilter<$PrismaModel = never> = {
@@ -45875,22 +46093,6 @@ export namespace Prisma {
     _count?: NestedIntFilter<$PrismaModel>
     _min?: NestedEnumAssistantCaptureEventTypeFilter<$PrismaModel>
     _max?: NestedEnumAssistantCaptureEventTypeFilter<$PrismaModel>
-  }
-
-  export type IntWithAggregatesFilter<$PrismaModel = never> = {
-    equals?: number | IntFieldRefInput<$PrismaModel>
-    in?: number[] | ListIntFieldRefInput<$PrismaModel>
-    notIn?: number[] | ListIntFieldRefInput<$PrismaModel>
-    lt?: number | IntFieldRefInput<$PrismaModel>
-    lte?: number | IntFieldRefInput<$PrismaModel>
-    gt?: number | IntFieldRefInput<$PrismaModel>
-    gte?: number | IntFieldRefInput<$PrismaModel>
-    not?: NestedIntWithAggregatesFilter<$PrismaModel> | number
-    _count?: NestedIntFilter<$PrismaModel>
-    _avg?: NestedFloatFilter<$PrismaModel>
-    _sum?: NestedIntFilter<$PrismaModel>
-    _min?: NestedIntFilter<$PrismaModel>
-    _max?: NestedIntFilter<$PrismaModel>
   }
 
   export type EnumAssistantCaptureOriginNullableWithAggregatesFilter<$PrismaModel = never> = {
@@ -47668,12 +47870,17 @@ export namespace Prisma {
     clarificationRequestId?: SortOrder
     clarificationOptionId?: SortOrder
     financialDraftId?: SortOrder
+    draftRevision?: SortOrder
     actionSecret?: SortOrder
     status?: SortOrder
     expiresAt?: SortOrder
     consumedAt?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
+  }
+
+  export type ChannelCallbackTokenAvgOrderByAggregateInput = {
+    draftRevision?: SortOrder
   }
 
   export type ChannelCallbackTokenMaxOrderByAggregateInput = {
@@ -47686,6 +47893,7 @@ export namespace Prisma {
     clarificationRequestId?: SortOrder
     clarificationOptionId?: SortOrder
     financialDraftId?: SortOrder
+    draftRevision?: SortOrder
     actionSecret?: SortOrder
     status?: SortOrder
     expiresAt?: SortOrder
@@ -47704,12 +47912,17 @@ export namespace Prisma {
     clarificationRequestId?: SortOrder
     clarificationOptionId?: SortOrder
     financialDraftId?: SortOrder
+    draftRevision?: SortOrder
     actionSecret?: SortOrder
     status?: SortOrder
     expiresAt?: SortOrder
     consumedAt?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
+  }
+
+  export type ChannelCallbackTokenSumOrderByAggregateInput = {
+    draftRevision?: SortOrder
   }
 
   export type EnumChannelCallbackInteractionTypeWithAggregatesFilter<$PrismaModel = never> = {
@@ -49137,6 +49350,18 @@ export namespace Prisma {
     set?: $Enums.TransactionType
   }
 
+  export type IntFieldUpdateOperationsInput = {
+    set?: number
+    increment?: number
+    decrement?: number
+    multiply?: number
+    divide?: number
+  }
+
+  export type NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput = {
+    set?: $Enums.ChannelDraftEditField | null
+  }
+
   export type DecimalFieldUpdateOperationsInput = {
     set?: Decimal | DecimalJsLike | number | string
     increment?: Decimal | DecimalJsLike | number | string
@@ -49221,14 +49446,6 @@ export namespace Prisma {
 
   export type EnumAssistantCaptureEventTypeFieldUpdateOperationsInput = {
     set?: $Enums.AssistantCaptureEventType
-  }
-
-  export type IntFieldUpdateOperationsInput = {
-    set?: number
-    increment?: number
-    decrement?: number
-    multiply?: number
-    divide?: number
   }
 
   export type AssistantCaptureEventUpdatefieldsInput = {
@@ -51103,6 +51320,13 @@ export namespace Prisma {
     not?: NestedEnumTransactionTypeFilter<$PrismaModel> | $Enums.TransactionType
   }
 
+  export type NestedEnumChannelDraftEditFieldNullableFilter<$PrismaModel = never> = {
+    equals?: $Enums.ChannelDraftEditField | EnumChannelDraftEditFieldFieldRefInput<$PrismaModel> | null
+    in?: $Enums.ChannelDraftEditField[] | ListEnumChannelDraftEditFieldFieldRefInput<$PrismaModel> | null
+    notIn?: $Enums.ChannelDraftEditField[] | ListEnumChannelDraftEditFieldFieldRefInput<$PrismaModel> | null
+    not?: NestedEnumChannelDraftEditFieldNullableFilter<$PrismaModel> | $Enums.ChannelDraftEditField | null
+  }
+
   export type NestedDecimalFilter<$PrismaModel = never> = {
     equals?: Decimal | DecimalJsLike | number | string | DecimalFieldRefInput<$PrismaModel>
     in?: Decimal[] | DecimalJsLike[] | number[] | string[] | ListDecimalFieldRefInput<$PrismaModel>
@@ -51132,6 +51356,43 @@ export namespace Prisma {
     _count?: NestedIntFilter<$PrismaModel>
     _min?: NestedEnumTransactionTypeFilter<$PrismaModel>
     _max?: NestedEnumTransactionTypeFilter<$PrismaModel>
+  }
+
+  export type NestedIntWithAggregatesFilter<$PrismaModel = never> = {
+    equals?: number | IntFieldRefInput<$PrismaModel>
+    in?: number[] | ListIntFieldRefInput<$PrismaModel>
+    notIn?: number[] | ListIntFieldRefInput<$PrismaModel>
+    lt?: number | IntFieldRefInput<$PrismaModel>
+    lte?: number | IntFieldRefInput<$PrismaModel>
+    gt?: number | IntFieldRefInput<$PrismaModel>
+    gte?: number | IntFieldRefInput<$PrismaModel>
+    not?: NestedIntWithAggregatesFilter<$PrismaModel> | number
+    _count?: NestedIntFilter<$PrismaModel>
+    _avg?: NestedFloatFilter<$PrismaModel>
+    _sum?: NestedIntFilter<$PrismaModel>
+    _min?: NestedIntFilter<$PrismaModel>
+    _max?: NestedIntFilter<$PrismaModel>
+  }
+
+  export type NestedFloatFilter<$PrismaModel = never> = {
+    equals?: number | FloatFieldRefInput<$PrismaModel>
+    in?: number[] | ListFloatFieldRefInput<$PrismaModel>
+    notIn?: number[] | ListFloatFieldRefInput<$PrismaModel>
+    lt?: number | FloatFieldRefInput<$PrismaModel>
+    lte?: number | FloatFieldRefInput<$PrismaModel>
+    gt?: number | FloatFieldRefInput<$PrismaModel>
+    gte?: number | FloatFieldRefInput<$PrismaModel>
+    not?: NestedFloatFilter<$PrismaModel> | number
+  }
+
+  export type NestedEnumChannelDraftEditFieldNullableWithAggregatesFilter<$PrismaModel = never> = {
+    equals?: $Enums.ChannelDraftEditField | EnumChannelDraftEditFieldFieldRefInput<$PrismaModel> | null
+    in?: $Enums.ChannelDraftEditField[] | ListEnumChannelDraftEditFieldFieldRefInput<$PrismaModel> | null
+    notIn?: $Enums.ChannelDraftEditField[] | ListEnumChannelDraftEditFieldFieldRefInput<$PrismaModel> | null
+    not?: NestedEnumChannelDraftEditFieldNullableWithAggregatesFilter<$PrismaModel> | $Enums.ChannelDraftEditField | null
+    _count?: NestedIntNullableFilter<$PrismaModel>
+    _min?: NestedEnumChannelDraftEditFieldNullableFilter<$PrismaModel>
+    _max?: NestedEnumChannelDraftEditFieldNullableFilter<$PrismaModel>
   }
 
   export type NestedDecimalWithAggregatesFilter<$PrismaModel = never> = {
@@ -51172,33 +51433,6 @@ export namespace Prisma {
     _count?: NestedIntFilter<$PrismaModel>
     _min?: NestedEnumAssistantCaptureEventTypeFilter<$PrismaModel>
     _max?: NestedEnumAssistantCaptureEventTypeFilter<$PrismaModel>
-  }
-
-  export type NestedIntWithAggregatesFilter<$PrismaModel = never> = {
-    equals?: number | IntFieldRefInput<$PrismaModel>
-    in?: number[] | ListIntFieldRefInput<$PrismaModel>
-    notIn?: number[] | ListIntFieldRefInput<$PrismaModel>
-    lt?: number | IntFieldRefInput<$PrismaModel>
-    lte?: number | IntFieldRefInput<$PrismaModel>
-    gt?: number | IntFieldRefInput<$PrismaModel>
-    gte?: number | IntFieldRefInput<$PrismaModel>
-    not?: NestedIntWithAggregatesFilter<$PrismaModel> | number
-    _count?: NestedIntFilter<$PrismaModel>
-    _avg?: NestedFloatFilter<$PrismaModel>
-    _sum?: NestedIntFilter<$PrismaModel>
-    _min?: NestedIntFilter<$PrismaModel>
-    _max?: NestedIntFilter<$PrismaModel>
-  }
-
-  export type NestedFloatFilter<$PrismaModel = never> = {
-    equals?: number | FloatFieldRefInput<$PrismaModel>
-    in?: number[] | ListFloatFieldRefInput<$PrismaModel>
-    notIn?: number[] | ListFloatFieldRefInput<$PrismaModel>
-    lt?: number | FloatFieldRefInput<$PrismaModel>
-    lte?: number | FloatFieldRefInput<$PrismaModel>
-    gt?: number | FloatFieldRefInput<$PrismaModel>
-    gte?: number | FloatFieldRefInput<$PrismaModel>
-    not?: NestedFloatFilter<$PrismaModel> | number
   }
 
   export type NestedEnumAssistantCaptureOriginNullableWithAggregatesFilter<$PrismaModel = never> = {
@@ -52100,6 +52334,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -52127,6 +52364,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -52724,6 +52964,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFilter<"AssistantFinancialDraft"> | $Enums.AssistantFinancialDraftStatus
     operation?: StringFilter<"AssistantFinancialDraft"> | string
     transactionType?: EnumTransactionTypeFilter<"AssistantFinancialDraft"> | $Enums.TransactionType
+    revision?: IntFilter<"AssistantFinancialDraft"> | number
+    channelEditField?: EnumChannelDraftEditFieldNullableFilter<"AssistantFinancialDraft"> | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: StringNullableFilter<"AssistantFinancialDraft"> | string | null
     amount?: DecimalFilter<"AssistantFinancialDraft"> | Decimal | DecimalJsLike | number | string
     walletId?: StringFilter<"AssistantFinancialDraft"> | string
     toWalletId?: StringNullableFilter<"AssistantFinancialDraft"> | string | null
@@ -53098,6 +53341,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -53125,6 +53371,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -53637,6 +53886,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -53664,6 +53916,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -54737,6 +54992,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -54765,6 +55023,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -54946,6 +55207,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -54974,6 +55238,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -55176,6 +55443,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -55203,6 +55473,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -55336,6 +55609,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -55363,6 +55639,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -57731,6 +58010,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -57759,6 +58041,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -58149,6 +58434,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -58177,6 +58465,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -59604,6 +59895,7 @@ export namespace Prisma {
     clarificationRequestId?: string | null
     clarificationOptionId?: string | null
     financialDraftId?: string | null
+    draftRevision?: number | null
     actionSecret?: string | null
     status?: $Enums.ChannelCallbackTokenStatus
     expiresAt: Date | string
@@ -59622,6 +59914,7 @@ export namespace Prisma {
     clarificationRequestId?: string | null
     clarificationOptionId?: string | null
     financialDraftId?: string | null
+    draftRevision?: number | null
     actionSecret?: string | null
     status?: $Enums.ChannelCallbackTokenStatus
     expiresAt: Date | string
@@ -59820,6 +60113,7 @@ export namespace Prisma {
     clarificationRequestId?: StringNullableFilter<"ChannelCallbackToken"> | string | null
     clarificationOptionId?: StringNullableFilter<"ChannelCallbackToken"> | string | null
     financialDraftId?: StringNullableFilter<"ChannelCallbackToken"> | string | null
+    draftRevision?: IntNullableFilter<"ChannelCallbackToken"> | number | null
     actionSecret?: StringNullableFilter<"ChannelCallbackToken"> | string | null
     status?: EnumChannelCallbackTokenStatusFilter<"ChannelCallbackToken"> | $Enums.ChannelCallbackTokenStatus
     expiresAt?: DateTimeFilter<"ChannelCallbackToken"> | Date | string
@@ -60123,6 +60417,7 @@ export namespace Prisma {
     clarificationRequestId?: string | null
     clarificationOptionId?: string | null
     financialDraftId?: string | null
+    draftRevision?: number | null
     actionSecret?: string | null
     status?: $Enums.ChannelCallbackTokenStatus
     expiresAt: Date | string
@@ -60142,6 +60437,7 @@ export namespace Prisma {
     clarificationRequestId?: string | null
     clarificationOptionId?: string | null
     financialDraftId?: string | null
+    draftRevision?: number | null
     actionSecret?: string | null
     status?: $Enums.ChannelCallbackTokenStatus
     expiresAt: Date | string
@@ -60175,6 +60471,7 @@ export namespace Prisma {
     clarificationRequestId?: NullableStringFieldUpdateOperationsInput | string | null
     clarificationOptionId?: NullableStringFieldUpdateOperationsInput | string | null
     financialDraftId?: NullableStringFieldUpdateOperationsInput | string | null
+    draftRevision?: NullableIntFieldUpdateOperationsInput | number | null
     actionSecret?: NullableStringFieldUpdateOperationsInput | string | null
     status?: EnumChannelCallbackTokenStatusFieldUpdateOperationsInput | $Enums.ChannelCallbackTokenStatus
     expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -60194,6 +60491,7 @@ export namespace Prisma {
     clarificationRequestId?: NullableStringFieldUpdateOperationsInput | string | null
     clarificationOptionId?: NullableStringFieldUpdateOperationsInput | string | null
     financialDraftId?: NullableStringFieldUpdateOperationsInput | string | null
+    draftRevision?: NullableIntFieldUpdateOperationsInput | number | null
     actionSecret?: NullableStringFieldUpdateOperationsInput | string | null
     status?: EnumChannelCallbackTokenStatusFieldUpdateOperationsInput | $Enums.ChannelCallbackTokenStatus
     expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -60664,6 +60962,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -61208,6 +61509,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -61235,6 +61539,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -61259,6 +61566,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -61556,6 +61866,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -61765,6 +62078,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -61792,6 +62108,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -61816,6 +62135,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -62030,6 +62352,9 @@ export namespace Prisma {
     status?: $Enums.AssistantFinancialDraftStatus
     operation: string
     transactionType: $Enums.TransactionType
+    revision?: number
+    channelEditField?: $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: string | null
     amount: Decimal | DecimalJsLike | number | string
     walletId: string
     toWalletId?: string | null
@@ -62187,6 +62512,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -62214,6 +62542,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -62238,6 +62569,9 @@ export namespace Prisma {
     status?: EnumAssistantFinancialDraftStatusFieldUpdateOperationsInput | $Enums.AssistantFinancialDraftStatus
     operation?: StringFieldUpdateOperationsInput | string
     transactionType?: EnumTransactionTypeFieldUpdateOperationsInput | $Enums.TransactionType
+    revision?: IntFieldUpdateOperationsInput | number
+    channelEditField?: NullableEnumChannelDraftEditFieldFieldUpdateOperationsInput | $Enums.ChannelDraftEditField | null
+    channelEditConnectionId?: NullableStringFieldUpdateOperationsInput | string | null
     amount?: DecimalFieldUpdateOperationsInput | Decimal | DecimalJsLike | number | string
     walletId?: StringFieldUpdateOperationsInput | string
     toWalletId?: NullableStringFieldUpdateOperationsInput | string | null
@@ -63410,6 +63744,7 @@ export namespace Prisma {
     clarificationRequestId?: string | null
     clarificationOptionId?: string | null
     financialDraftId?: string | null
+    draftRevision?: number | null
     actionSecret?: string | null
     status?: $Enums.ChannelCallbackTokenStatus
     expiresAt: Date | string
@@ -63507,6 +63842,7 @@ export namespace Prisma {
     clarificationRequestId?: NullableStringFieldUpdateOperationsInput | string | null
     clarificationOptionId?: NullableStringFieldUpdateOperationsInput | string | null
     financialDraftId?: NullableStringFieldUpdateOperationsInput | string | null
+    draftRevision?: NullableIntFieldUpdateOperationsInput | number | null
     actionSecret?: NullableStringFieldUpdateOperationsInput | string | null
     status?: EnumChannelCallbackTokenStatusFieldUpdateOperationsInput | $Enums.ChannelCallbackTokenStatus
     expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -63525,6 +63861,7 @@ export namespace Prisma {
     clarificationRequestId?: NullableStringFieldUpdateOperationsInput | string | null
     clarificationOptionId?: NullableStringFieldUpdateOperationsInput | string | null
     financialDraftId?: NullableStringFieldUpdateOperationsInput | string | null
+    draftRevision?: NullableIntFieldUpdateOperationsInput | number | null
     actionSecret?: NullableStringFieldUpdateOperationsInput | string | null
     status?: EnumChannelCallbackTokenStatusFieldUpdateOperationsInput | $Enums.ChannelCallbackTokenStatus
     expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
@@ -63543,6 +63880,7 @@ export namespace Prisma {
     clarificationRequestId?: NullableStringFieldUpdateOperationsInput | string | null
     clarificationOptionId?: NullableStringFieldUpdateOperationsInput | string | null
     financialDraftId?: NullableStringFieldUpdateOperationsInput | string | null
+    draftRevision?: NullableIntFieldUpdateOperationsInput | number | null
     actionSecret?: NullableStringFieldUpdateOperationsInput | string | null
     status?: EnumChannelCallbackTokenStatusFieldUpdateOperationsInput | $Enums.ChannelCallbackTokenStatus
     expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string

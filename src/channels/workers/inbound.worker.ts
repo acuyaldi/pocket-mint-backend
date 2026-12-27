@@ -1,7 +1,7 @@
 import { Prisma, type PrismaClient } from '../../generated/prisma/client';
 import type { ChannelConnectionService } from '../connection.service';
 import type { ChannelLinkTokenService } from '../linkToken.service';
-import type { AssistantProviderRuntime } from '../../assistant/provider-runtime';
+import { recoverSingleExplicitIndonesianAmount, type AssistantProviderRuntime, type DraftEditScope } from '../../assistant/provider-runtime';
 import { parseTelegramCommand } from '../../telegram/commands';
 import { handleTelegramCommand } from '../../telegram/commandHandler';
 import { renderAssistantReply, truncateOutbound } from '../../telegram/replyRenderer';
@@ -17,11 +17,12 @@ import {
   completeCallbackOperation,
 } from './assistantOperationGuard';
 import { decideRetry } from './retry';
-import { processCallback, renderApplicationResult } from '../interaction.service';
+import { processCallback, renderApplicationResult, renderEditedDraft } from '../interaction.service';
 import { findCallbackTokenByRaw } from '../callbackToken.service';
 import type { ChannelWorkerConfig } from '../workerConfig';
 import { runWithCaptureSource } from '../../assistant/capture-events';
 import type { TelegramClient } from '../../telegram/client';
+import { AssistantError } from '../../assistant/errors';
 
 export interface InboundWorkerDeps {
   readonly db: PrismaClient;
@@ -204,10 +205,7 @@ async function processCallbackJob(deps: InboundWorkerDeps, job: ClaimedInboundJo
       replyText = result.replyText;
       clearOriginalKeyboard = result.clearOriginalKeyboard;
       if (result.keyboard) keyboard = renderInlineKeyboard(result.keyboard);
-      await Promise.all([
-        completeCallbackOperation(deps.db, operationId, terminalStatus, replyText),
-        stampTelegramChannel(deps.db, result.turnId, correlationId),
-      ]);
+      await stampTelegramChannel(deps.db, result.turnId, correlationId);
       logEvent('info', {
         event: 'channel.callback.completed',
         requestId: correlationId,
@@ -219,6 +217,11 @@ async function processCallbackJob(deps: InboundWorkerDeps, job: ClaimedInboundJo
 
     const notice = await progress;
     await ensureOutboundDelivery(deps, job, replyText, keyboard, notice?.messageId);
+    if (guard.status === 'new') {
+      // Store buttons together with the reply before recording completion, so a
+      // replay cannot replace the corrected review message with a text-only one.
+      await completeCallbackOperation(deps.db, operationId, terminalStatus, replyText);
+    }
     if (clearOriginalKeyboard && !notice?.cleared) {
       await ensureKeyboardCleanupDelivery(deps.db, job);
       logEvent('info', { event: 'channel.telegram.keyboard_cleanup_scheduled', requestId: correlationId, provider: 'telegram' });
@@ -272,11 +275,78 @@ function showTyping(client: TelegramClient, chatId: string, correlationId: strin
   };
 }
 
+const AMOUNT_REPLY = /^(?:rp\s*)?\d[\d.,]*(?:\s*(?:rb|ribu|jt|juta|k))?$/iu;
+
+function readDraftEditReply(message: string) {
+  const text = message.trim();
+  const command = /^\/(nominal|dompet)(?:@\w+)?(?:\s+(.+))?$/iu.exec(text);
+  if (command) return { field: command[1].toLowerCase() === 'nominal' ? 'AMOUNT' as const : 'WALLET' as const, value: command[2]?.trim() ?? '', explicit: true };
+  if (AMOUNT_REPLY.test(text)) return { field: 'AMOUNT' as const, value: text, explicit: false };
+  return undefined;
+}
+
+async function processDraftEditReply(
+  deps: InboundWorkerDeps,
+  job: ClaimedInboundJob,
+  scope: DraftEditScope,
+  input: NonNullable<ReturnType<typeof readDraftEditReply>>,
+): Promise<boolean> {
+  const runtime = deps.assistantProviderRuntime!;
+  const pending = await runtime.findTelegramDraftEdit(scope);
+  const operationId = channelOperationId(job.provider, job.id);
+  if (!pending && !input.explicit) {
+    if (job.attempt < 2) return false;
+    const existing = await deps.db.channelAssistantOperation.findUnique({ where: { id: operationId }, select: { kind: true } });
+    if (existing?.kind !== 'CALLBACK_INTERACTION') return false;
+  }
+  const guard = await beginCallbackOperation(deps.db, operationId, scope.userId, null);
+  if (guard.status === 'ambiguous') {
+    await ensureOutboundDelivery(deps, job, 'Koreksi sebelumnya belum bisa dipastikan. Periksa draft terbaru sebelum melanjutkan.');
+    await markSucceeded(deps.db, job.id);
+    return true;
+  }
+  if (guard.status === 'replay') {
+    await ensureOutboundDelivery(deps, job, guard.renderedText);
+    await markSucceeded(deps.db, job.id);
+    return true;
+  }
+
+  let status = 'edit_input_invalid';
+  let text = 'Buka Ubah nominal atau Ubah dompet dari draft yang ingin dikoreksi.';
+  let keyboard: ReturnType<typeof renderInlineKeyboard> | undefined;
+  if (pending?.channelEditField === input.field) {
+    const amountText = input.value.replace(/^rp\s*/iu, '');
+    const amount = /^[1-9]\d{0,12}$/.test(amountText)
+      ? amountText : AMOUNT_REPLY.test(input.value) ? recoverSingleExplicitIndonesianAmount(input.value) : null;
+    const action = input.field === 'AMOUNT'
+      ? (amount ? { kind: 'amount' as const, amount } : undefined)
+      : (input.value ? { kind: 'walletName' as const, name: input.value } : undefined);
+    text = input.field === 'AMOUNT' ? 'Ketik nominal yang valid, misalnya 32 ribu.' : 'Ketik /dompet diikuti nama lengkap dompet.';
+    if (action) {
+      try {
+        const edited = await runtime.editTelegramDraft(scope, pending.id, pending.revision, action);
+        const rendered = await renderEditedDraft(deps.db, scope.connectionId, scope.conversationId, edited);
+        status = rendered.terminalStatus;
+        text = rendered.replyText;
+        if (rendered.keyboard) keyboard = renderInlineKeyboard(rendered.keyboard);
+      } catch (error) {
+        if (!(error instanceof AssistantError)) throw error;
+        text = error.detail === 'STALE_REVISION' ? 'Draft ini sudah berubah. Gunakan draft terbaru.' : error.message;
+      }
+    }
+  }
+  await ensureOutboundDelivery(deps, job, text, keyboard);
+  await completeCallbackOperation(deps.db, operationId, status, text);
+  await markSucceeded(deps.db, job.id);
+  return true;
+}
+
 async function processMessageJob(deps: InboundWorkerDeps, job: ClaimedInboundJob, correlationId: string): Promise<void> {
   let stopTyping: (() => void) | undefined;
   const backoff = { baseMs: 1000, maxMs: 60_000 };
   try {
-    const command = parseTelegramCommand(job.text);
+    const editReply = readDraftEditReply(job.text);
+    const command = editReply?.explicit ? null : parseTelegramCommand(job.text);
 
     if (command) {
       const reply = await handleTelegramCommand(
@@ -304,6 +374,10 @@ async function processMessageJob(deps: InboundWorkerDeps, job: ClaimedInboundJob
       await markSucceeded(deps.db, job.id);
       return;
     }
+
+    if (editReply && activeConnection.conversationId && await processDraftEditReply(deps, job, {
+      userId: activeConnection.userId, connectionId: activeConnection.id, conversationId: activeConnection.conversationId,
+    }, editReply)) return;
 
     const operationId = channelOperationId(job.provider, job.id);
     const guard = await beginAssistantOperation(deps.db, operationId, activeConnection.userId);

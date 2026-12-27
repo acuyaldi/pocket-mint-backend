@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient } from '../generated/prisma/client';
 export declare const CALLBACK_TOKEN_TTL_MS: number;
-export type ChannelCallbackInteractionType = 'CLARIFICATION_SELECT' | 'CLARIFICATION_CANCEL' | 'DRAFT_CONFIRM' | 'DRAFT_CANCEL';
+export type ChannelCallbackInteractionType = 'CLARIFICATION_SELECT' | 'CLARIFICATION_CANCEL' | 'DRAFT_CONFIRM' | 'DRAFT_CANCEL' | 'DRAFT_EDIT_AMOUNT' | 'DRAFT_EDIT_WALLET' | 'DRAFT_SELECT_WALLET' | 'DRAFT_RESUME_REVIEW';
 export interface CreateCallbackTokenInput {
     readonly connectionId: string;
     readonly conversationId: string;
@@ -8,6 +8,7 @@ export interface CreateCallbackTokenInput {
     readonly clarificationRequestId?: string;
     readonly clarificationOptionId?: string;
     readonly financialDraftId?: string;
+    readonly draftRevision?: number;
     /** Server-side-only; never returned alongside the plaintext token. */
     readonly actionSecret?: string;
 }
@@ -34,6 +35,7 @@ export declare function findCallbackTokenByRaw(db: PrismaClient, rawToken: strin
     clarificationRequestId: string | null;
     clarificationOptionId: string | null;
     financialDraftId: string | null;
+    draftRevision: number | null;
     actionSecret: string | null;
 } | null, null, import("@/generated/prisma/runtime/client").DefaultArgs, Prisma.PrismaClientOptions>;
 /**
