@@ -95,6 +95,10 @@ export function createTelegramClient(deps: TelegramClientDeps) {
     return { ok: true, ...(messageId !== undefined ? { messageId: String(messageId) } : {}) };
   }
 
+  async function sendTyping(chatId: string, signal: AbortSignal): Promise<TelegramCallOutcome> {
+    return call('sendChatAction', { chat_id: chatId, action: 'typing' }, false, signal);
+  }
+
   /** Replaces (or clears, when `replyMarkup` is omitted) the inline keyboard on an already-sent message. */
   async function editMessageReplyMarkup(chatId: string, messageId: string, replyMarkup?: TelegramInlineKeyboard, signal?: AbortSignal): Promise<TelegramCallOutcome> {
     return call('editMessageReplyMarkup', {
@@ -133,7 +137,7 @@ export function createTelegramClient(deps: TelegramClientDeps) {
     return call('deleteWebhook', {});
   }
 
-  return { sendMessage, editMessageText, editMessageReplyMarkup, answerCallbackQuery, setWebhook, deleteWebhook };
+  return { sendMessage, sendTyping, editMessageText, editMessageReplyMarkup, answerCallbackQuery, setWebhook, deleteWebhook };
 }
 
 export type TelegramClient = ReturnType<typeof createTelegramClient>;

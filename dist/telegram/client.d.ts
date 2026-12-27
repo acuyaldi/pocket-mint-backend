@@ -25,6 +25,7 @@ interface TelegramClientDeps {
 }
 export declare function createTelegramClient(deps: TelegramClientDeps): {
     sendMessage: (chatId: string, text: string, replyMarkup?: TelegramInlineKeyboard, signal?: AbortSignal) => Promise<TelegramSendOutcome>;
+    sendTyping: (chatId: string, signal: AbortSignal) => Promise<TelegramCallOutcome>;
     editMessageText: (chatId: string, messageId: string, text: string, replyMarkup?: TelegramInlineKeyboard) => Promise<TelegramCallOutcome>;
     editMessageReplyMarkup: (chatId: string, messageId: string, replyMarkup?: TelegramInlineKeyboard, signal?: AbortSignal) => Promise<TelegramCallOutcome>;
     answerCallbackQuery: (callbackQueryId: string, text?: string) => Promise<TelegramCallOutcome>;

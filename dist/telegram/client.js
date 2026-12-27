@@ -72,6 +72,9 @@ function createTelegramClient(deps) {
         const messageId = outcome.result?.message_id;
         return { ok: true, ...(messageId !== undefined ? { messageId: String(messageId) } : {}) };
     }
+    async function sendTyping(chatId, signal) {
+        return call('sendChatAction', { chat_id: chatId, action: 'typing' }, false, signal);
+    }
     /** Replaces (or clears, when `replyMarkup` is omitted) the inline keyboard on an already-sent message. */
     async function editMessageReplyMarkup(chatId, messageId, replyMarkup, signal) {
         return call('editMessageReplyMarkup', {
@@ -105,6 +108,6 @@ function createTelegramClient(deps) {
     async function deleteWebhook() {
         return call('deleteWebhook', {});
     }
-    return { sendMessage, editMessageText, editMessageReplyMarkup, answerCallbackQuery, setWebhook, deleteWebhook };
+    return { sendMessage, sendTyping, editMessageText, editMessageReplyMarkup, answerCallbackQuery, setWebhook, deleteWebhook };
 }
 //# sourceMappingURL=client.js.map

@@ -15,6 +15,16 @@ function fakeFetch(responses: Array<{ status: number; body?: unknown }>) {
 }
 
 describe('createTelegramClient', () => {
+  it('uses the typing chat action without sending a chat message', async () => {
+    const fetchImpl = fakeFetch([{ status: 200 }]);
+    const client = createTelegramClient({ botToken: 'test-token', fetchImpl });
+    const signal = new AbortController().signal;
+    await expect(client.sendTyping('123', signal)).resolves.toMatchObject({ ok: true });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toContain('/sendChatAction');
+    expect(JSON.parse(String(init?.body))).toEqual({ chat_id: '123', action: 'typing' });
+    expect(init?.signal).toBe(signal);
+  });
   it('treats an already-applied edit as success so retry does not send a duplicate result', async () => {
     const fetchImpl = fakeFetch([{ status: 400, body: { description: 'Bad Request: message is not modified' } }]);
     const client = createTelegramClient({ botToken: 'test-token', fetchImpl });

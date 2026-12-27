@@ -11,6 +11,7 @@ export interface InboundWorkerDeps {
     readonly linkTokens: ChannelLinkTokenService;
     readonly assistantProviderRuntime?: AssistantProviderRuntime;
     readonly telegramClient?: TelegramClient;
+    readonly onOutboundQueued?: () => void;
     readonly config: ChannelWorkerConfig;
     readonly owner: string;
 }

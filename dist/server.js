@@ -34,6 +34,7 @@ function startChannelWorkers() {
         loops.push((0, loop_1.runWorkerLoop)({
             signal: controller.signal,
             pollIntervalMs: config_1.channelWorkerConfig.outboundPollMs,
+            wakeSignal: bootstrap_1.channelOutboundWakeSignal,
             poll: bootstrap_1.channelOutboundWorker.pollOnce,
             onError: (error) => logger_1.logger.error('Outbound channel worker poll failed', { error: error.message }),
         }));

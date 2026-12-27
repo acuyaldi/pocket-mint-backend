@@ -47,9 +47,9 @@ async function markFailed(db, job, category, maxAttempts, backoff) {
     return decision.outcome;
 }
 /** Creates the single outbound delivery for a job, idempotent against a reclaim after the row already exists. */
-async function ensureOutboundDelivery(db, job, text, replyMarkup, targetMessageId) {
+async function ensureOutboundDelivery(deps, job, text, replyMarkup, targetMessageId) {
     try {
-        await db.channelOutboundDelivery.create({
+        await deps.db.channelOutboundDelivery.create({
             data: {
                 inboundJobId: job.id,
                 provider: job.provider,
@@ -64,8 +64,9 @@ async function ensureOutboundDelivery(db, job, text, replyMarkup, targetMessageI
     catch (error) {
         if (error.code !== 'P2002')
             throw error;
-        // Delivery already created by a previous attempt on this job — reclaim-safe no-op.
+        // Delivery already created by a previous attempt on this job.
     }
+    deps.onOutboundQueued?.();
 }
 /** Idempotent, mirrors ensureOutboundDelivery — targets the message the pressed inline keyboard is attached to. */
 async function ensureKeyboardCleanupDelivery(db, job) {
@@ -120,7 +121,7 @@ async function processCallbackJob(deps, job, correlationId) {
     const backoff = { baseMs: 1000, maxMs: 60000 };
     try {
         if (!deps.assistantProviderRuntime) {
-            await ensureOutboundDelivery(deps.db, job, PROVIDER_UNAVAILABLE_MESSAGE);
+            await ensureOutboundDelivery(deps, job, PROVIDER_UNAVAILABLE_MESSAGE);
             await markSucceeded(deps.db, job.id);
             return;
         }
@@ -182,7 +183,7 @@ async function processCallbackJob(deps, job, correlationId) {
             });
         }
         const notice = await progress;
-        await ensureOutboundDelivery(deps.db, job, replyText, keyboard, notice?.messageId);
+        await ensureOutboundDelivery(deps, job, replyText, keyboard, notice?.messageId);
         if (clearOriginalKeyboard && !notice?.cleared) {
             await ensureKeyboardCleanupDelivery(deps.db, job);
             (0, logger_1.logEvent)('info', { event: 'channel.telegram.keyboard_cleanup_scheduled', requestId: correlationId, provider: 'telegram' });
@@ -214,13 +215,34 @@ function processJob(deps, job, correlationId) {
         ? processCallbackJob(deps, job, correlationId)
         : processMessageJob(deps, job, correlationId)));
 }
+function showTyping(client, chatId, correlationId) {
+    const stop = new AbortController();
+    const refresh = async () => {
+        const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(1500)]);
+        return client.sendTyping(chatId, signal).catch(() => undefined);
+    };
+    void refresh().then(result => {
+        (0, logger_1.logEvent)(result?.ok ? 'info' : 'warn', {
+            event: 'channel.telegram.typing',
+            requestId: correlationId,
+            provider: 'telegram',
+            outcome: result?.ok ? 'sent' : 'failed',
+        });
+    });
+    const timer = setInterval(() => { void refresh(); }, 4000);
+    return () => {
+        clearInterval(timer);
+        stop.abort();
+    };
+}
 async function processMessageJob(deps, job, correlationId) {
+    let stopTyping;
     const backoff = { baseMs: 1000, maxMs: 60000 };
     try {
         const command = (0, commands_1.parseTelegramCommand)(job.text);
         if (command) {
             const reply = await (0, commandHandler_1.handleTelegramCommand)({ linkTokens: deps.linkTokens, connections: deps.connections }, command, job.externalSenderId, job.externalChatId);
-            await ensureOutboundDelivery(deps.db, job, reply);
+            await ensureOutboundDelivery(deps, job, reply);
             await markSucceeded(deps.db, job.id);
             (0, logger_1.logEvent)('info', { event: 'channel.inbound.completed', requestId: correlationId, provider: 'telegram', attempt: job.attempt });
             return;
@@ -228,12 +250,12 @@ async function processMessageJob(deps, job, correlationId) {
         const activeConnection = await deps.connections.getActiveConnection('TELEGRAM', job.externalSenderId);
         if (!activeConnection) {
             const reply = 'Your Telegram account is not linked yet. Open Pocket Mint on the web, generate a linking code, then send /link <code> here.';
-            await ensureOutboundDelivery(deps.db, job, reply);
+            await ensureOutboundDelivery(deps, job, reply);
             await markSucceeded(deps.db, job.id);
             return;
         }
         if (!deps.assistantProviderRuntime) {
-            await ensureOutboundDelivery(deps.db, job, PROVIDER_UNAVAILABLE_MESSAGE);
+            await ensureOutboundDelivery(deps, job, PROVIDER_UNAVAILABLE_MESSAGE);
             await markSucceeded(deps.db, job.id);
             return;
         }
@@ -261,6 +283,8 @@ async function processMessageJob(deps, job, correlationId) {
         }
         else {
             const elapsed = (0, logger_1.startTimer)();
+            if (deps.telegramClient)
+                stopTyping = showTyping(deps.telegramClient, job.externalChatId, correlationId);
             (0, logger_1.logEvent)('info', { event: 'channel.assistant.started', requestId: correlationId, provider: 'telegram' });
             const result = await deps.assistantProviderRuntime.sendMessage(activeConnection.userId, correlationId, {
                 message: job.text,
@@ -298,9 +322,10 @@ async function processMessageJob(deps, job, correlationId) {
             }
             await (0, assistantOperationGuard_1.completeAssistantOperation)(deps.db, operationId, turnId, replyText);
         }
+        stopTyping?.();
         await Promise.all([
             stampTelegramChannel(deps.db, turnId, correlationId),
-            ensureOutboundDelivery(deps.db, job, replyText, keyboard),
+            ensureOutboundDelivery(deps, job, replyText, keyboard),
         ]);
         await markSucceeded(deps.db, job.id, turnId);
         (0, logger_1.logEvent)('info', { event: 'channel.inbound.completed', requestId: correlationId, provider: 'telegram', attempt: job.attempt });
@@ -317,6 +342,9 @@ async function processMessageJob(deps, job, correlationId) {
             errorCategory: category,
             retryable: outcome === 'retry',
         });
+    }
+    finally {
+        stopTyping?.();
     }
 }
 function createInboundWorker(deps) {

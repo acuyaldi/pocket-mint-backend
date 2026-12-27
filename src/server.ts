@@ -4,7 +4,7 @@ import { serverConfig, validateConfig, channelWorkerConfig } from './config';
 import app from './app';
 import { prisma, closePrisma } from './lib/prisma';
 import { logger, logEvent } from './utils/logger';
-import { channelInboundWorker, channelOutboundWorker, channelInboundWakeSignal } from './channels/bootstrap';
+import { channelInboundWorker, channelOutboundWorker, channelInboundWakeSignal, channelOutboundWakeSignal } from './channels/bootstrap';
 import { runWorkerLoop } from './channels/workers/loop';
 
 validateConfig();
@@ -32,6 +32,7 @@ function startChannelWorkers(): () => Promise<void> {
     loops.push(runWorkerLoop({
       signal: controller.signal,
       pollIntervalMs: channelWorkerConfig.outboundPollMs,
+      wakeSignal: channelOutboundWakeSignal,
       poll: channelOutboundWorker.pollOnce,
       onError: (error) => logger.error('Outbound channel worker poll failed', { error: (error as Error).message }),
     }));

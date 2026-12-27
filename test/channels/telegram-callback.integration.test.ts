@@ -115,7 +115,7 @@ describe.skipIf(!url)('Telegram interactive callbacks (disposable PostgreSQL)', 
   }
 
   function fakeTelegramClient() {
-    return { answerCallbackQuery: async () => ({ ok: true as const }), sendMessage: async () => ({ ok: true as const }), editMessageText: async () => ({ ok: true as const }), editMessageReplyMarkup: async () => ({ ok: true as const }), setWebhook: async () => ({ ok: true as const }), deleteWebhook: async () => ({ ok: true as const }) };
+    return { answerCallbackQuery: async () => ({ ok: true as const }), sendMessage: async () => ({ ok: true as const }), sendTyping: async () => ({ ok: true as const }), editMessageText: async () => ({ ok: true as const }), editMessageReplyMarkup: async () => ({ ok: true as const }), setWebhook: async () => ({ ok: true as const }), deleteWebhook: async () => ({ ok: true as const }) };
   }
 
   let updateIdCounter = 0;

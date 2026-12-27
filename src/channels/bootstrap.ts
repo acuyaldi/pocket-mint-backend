@@ -10,6 +10,7 @@ import { createOutboundWorker } from './workers/outbound.worker';
 import { createWorkerWakeSignal } from './workers/loop';
 
 export const channelInboundWakeSignal = createWorkerWakeSignal();
+export const channelOutboundWakeSignal = createWorkerWakeSignal();
 
 export const channelLinkTokenService = createChannelLinkTokenService(prisma);
 export const channelConnectionService = createChannelConnectionService(prisma);
@@ -25,6 +26,7 @@ export const channelInboundWorker = telegramClient
     linkTokens: channelLinkTokenService,
     assistantProviderRuntime,
     telegramClient,
+    onOutboundQueued: () => channelOutboundWakeSignal.wake(),
     config: channelWorkerConfig,
     owner: workerOwnerId,
   })

@@ -3,6 +3,11 @@ export declare const channelInboundWakeSignal: {
     wake(): void;
     subscribe(listener: () => void): () => void;
 };
+export declare const channelOutboundWakeSignal: {
+    readonly generation: number;
+    wake(): void;
+    subscribe(listener: () => void): () => void;
+};
 export declare const channelLinkTokenService: {
     createLinkToken: (userId: string, provider: import("./types").ChannelProviderName) => Promise<{
         token: string;

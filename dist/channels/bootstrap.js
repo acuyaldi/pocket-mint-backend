@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.channelOutboundWorker = exports.channelInboundWorker = exports.channelConnectionService = exports.channelLinkTokenService = exports.channelInboundWakeSignal = void 0;
+exports.channelOutboundWorker = exports.channelInboundWorker = exports.channelConnectionService = exports.channelLinkTokenService = exports.channelOutboundWakeSignal = exports.channelInboundWakeSignal = void 0;
 const crypto_1 = require("crypto");
 const prisma_1 = __importDefault(require("../lib/prisma"));
 const config_1 = require("../config");
@@ -15,6 +15,7 @@ const inbound_worker_1 = require("./workers/inbound.worker");
 const outbound_worker_1 = require("./workers/outbound.worker");
 const loop_1 = require("./workers/loop");
 exports.channelInboundWakeSignal = (0, loop_1.createWorkerWakeSignal)();
+exports.channelOutboundWakeSignal = (0, loop_1.createWorkerWakeSignal)();
 exports.channelLinkTokenService = (0, linkToken_service_1.createChannelLinkTokenService)(prisma_1.default);
 exports.channelConnectionService = (0, connection_service_1.createChannelConnectionService)(prisma_1.default);
 /** One process-unique lease-owner id, stable for the process lifetime (used as `leaseOwner`, not an authorization credential). */
@@ -27,6 +28,7 @@ exports.channelInboundWorker = telegramClient
         linkTokens: exports.channelLinkTokenService,
         assistantProviderRuntime: bootstrap_1.assistantProviderRuntime,
         telegramClient,
+        onOutboundQueued: () => exports.channelOutboundWakeSignal.wake(),
         config: config_1.channelWorkerConfig,
         owner: workerOwnerId,
     })
