@@ -11,7 +11,6 @@ const logger_1 = require("../../utils/logger");
 const claim_1 = require("./claim");
 const assistantOperationGuard_1 = require("./assistantOperationGuard");
 const retry_1 = require("./retry");
-const retention_1 = require("../retention");
 const interaction_service_1 = require("../interaction.service");
 const callbackToken_service_1 = require("../callbackToken.service");
 const capture_events_1 = require("../../assistant/capture-events");
@@ -355,9 +354,6 @@ function createInboundWorker(deps) {
                 (0, logger_1.logEvent)('info', { event: 'channel.inbound.claimed', requestId: job.id, provider: 'telegram', attempt: job.attempt, leaseRecovered: true });
             }
             await processJob(deps, job, job.id);
-        }
-        if (jobs.length > 0) {
-            await (0, retention_1.cleanupChannelRecords)(deps.db, deps.config.retentionDays).catch(() => undefined);
         }
         return jobs.length;
     }

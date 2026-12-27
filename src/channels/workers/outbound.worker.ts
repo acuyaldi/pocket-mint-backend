@@ -3,7 +3,6 @@ import type { TelegramClient, TelegramInlineKeyboard } from '../../telegram/clie
 import { logEvent } from '../../utils/logger';
 import { claimOutboundDeliveries, type ClaimedDelivery } from './claim';
 import { decideRetry } from './retry';
-import { cleanupChannelRecords } from '../retention';
 import type { ChannelWorkerConfig } from '../workerConfig';
 
 export interface OutboundWorkerDeps {
@@ -86,9 +85,6 @@ export function createOutboundWorker(deps: OutboundWorkerDeps) {
         logEvent('info', { event: 'channel.outbound.claimed', requestId: delivery.id, provider: 'telegram', attempt: delivery.attempt, leaseRecovered: true });
       }
       await processDelivery(deps, delivery);
-    }
-    if (deliveries.length > 0) {
-      await cleanupChannelRecords(deps.db, deps.config.retentionDays).catch(() => undefined);
     }
     return deliveries.length;
   }

@@ -63,6 +63,23 @@ describe.skipIf(!url)('Durable channel processing — crash windows & concurrenc
     expect(claimedIds).toHaveLength(1);
   });
 
+  it('claims a failed inbound job only once its retry is due', async () => {
+    const { job } = await linkedConnection('due-inbound-retry');
+    const prisma = resources!.prisma;
+    const options = { batchSize: 1000, leaseMs: 5000, owner: 'retry-worker' };
+    await prisma.channelInboundJob.update({
+      where: { id: job.id },
+      data: { status: 'FAILED_RETRYABLE', attempt: 1, availableAt: new Date(Date.now() + 60_000) },
+    });
+    expect((await claimInboundJobs(prisma, options)).some(row => row.id === job.id)).toBe(false);
+    await prisma.channelInboundJob.update({
+      where: { id: job.id }, data: { availableAt: new Date(Date.now() - 1000) },
+    });
+    const retried = (await claimInboundJobs(prisma, options)).find(row => row.id === job.id);
+    expect(retried).toMatchObject({ id: job.id, attempt: 2 });
+    expect((await claimInboundJobs(prisma, options)).some(row => row.id === job.id)).toBe(false);
+  });
+
   it('a job past its lease expiry is reclaimable by another worker', async () => {
     const { job } = await linkedConnection('lease-expiry');
     await resources!.prisma.channelInboundJob.update({
@@ -179,6 +196,17 @@ describe.skipIf(!url)('Durable channel processing — crash windows & concurrenc
     expect(retryRow.status).toBe('FAILED_RETRYABLE');
     expect(retryRow.availableAt.getTime()).toBeGreaterThan(Date.now());
     expect(termRow.status).toBe('FAILED_TERMINAL');
+
+    await resources!.prisma.channelOutboundDelivery.update({
+      where: { id: retryRow.id }, data: { availableAt: new Date(Date.now() - 1000) },
+    });
+    const due = await claimOutboundDeliveries(resources!.prisma, { batchSize: 1000, leaseMs: 5000, owner: 'worker-b' });
+    expect(due.some(delivery => delivery.id === termRow.id)).toBe(false);
+    const retry = due.find(delivery => delivery.id === retryRow.id);
+    expect(retry).toMatchObject({ attempt: 2 });
+    retryClient.sendMessage.mockResolvedValueOnce({ ok: true } as never);
+    await processDelivery(outboundDeps(retryClient), retry!);
+    expect((await resources!.prisma.channelOutboundDelivery.findUniqueOrThrow({ where: { id: retryRow.id } })).status).toBe('SENT');
   });
 
   it('a pending job persists across a simulated process restart (a fresh client can still claim it)', async () => {

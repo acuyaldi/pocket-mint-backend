@@ -17,7 +17,6 @@ import {
   completeCallbackOperation,
 } from './assistantOperationGuard';
 import { decideRetry } from './retry';
-import { cleanupChannelRecords } from '../retention';
 import { processCallback, renderApplicationResult } from '../interaction.service';
 import { findCallbackTokenByRaw } from '../callbackToken.service';
 import type { ChannelWorkerConfig } from '../workerConfig';
@@ -408,9 +407,6 @@ export function createInboundWorker(deps: InboundWorkerDeps) {
         logEvent('info', { event: 'channel.inbound.claimed', requestId: job.id, provider: 'telegram', attempt: job.attempt, leaseRecovered: true });
       }
       await processJob(deps, job, job.id);
-    }
-    if (jobs.length > 0) {
-      await cleanupChannelRecords(deps.db, deps.config.retentionDays).catch(() => undefined);
     }
     return jobs.length;
   }

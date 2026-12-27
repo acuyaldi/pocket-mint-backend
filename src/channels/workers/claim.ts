@@ -36,14 +36,13 @@ export interface ClaimOptions {
  * Claims a bounded batch of eligible jobs atomically via `FOR UPDATE SKIP
  * LOCKED` so concurrent worker instances never claim the same row — this
  * transaction commits immediately (no network/Assistant call happens inside
- * it). `attempt > 1` on the returned row signals a reclaimed (previously
- * leased) job rather than a first attempt.
+ * it). `attempt > 1` covers retries as well as expired-lease recovery.
  */
 export async function claimInboundJobs(db: PrismaClient, opts: ClaimOptions): Promise<ClaimedInboundJob[]> {
   return db.$queryRaw<ClaimedInboundJob[]>(Prisma.sql`
     WITH claimed AS (
       SELECT id FROM channel_inbound_jobs
-      WHERE (status = 'PENDING' AND available_at <= (now() at time zone 'utc'))
+      WHERE (status IN ('PENDING', 'FAILED_RETRYABLE') AND available_at <= (now() at time zone 'utc'))
          OR (status = 'PROCESSING' AND lease_expires_at < (now() at time zone 'utc'))
       ORDER BY created_at
       LIMIT ${opts.batchSize}
@@ -78,7 +77,7 @@ export async function claimOutboundDeliveries(db: PrismaClient, opts: ClaimOptio
   return db.$queryRaw<ClaimedDelivery[]>(Prisma.sql`
     WITH claimed AS (
       SELECT id FROM channel_outbound_deliveries
-      WHERE (status = 'PENDING' AND available_at <= (now() at time zone 'utc'))
+      WHERE (status IN ('PENDING', 'FAILED_RETRYABLE') AND available_at <= (now() at time zone 'utc'))
          OR (status = 'SENDING' AND lease_expires_at < (now() at time zone 'utc'))
       ORDER BY created_at
       LIMIT ${opts.batchSize}

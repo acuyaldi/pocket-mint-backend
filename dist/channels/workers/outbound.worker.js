@@ -5,7 +5,6 @@ exports.createOutboundWorker = createOutboundWorker;
 const logger_1 = require("../../utils/logger");
 const claim_1 = require("./claim");
 const retry_1 = require("./retry");
-const retention_1 = require("../retention");
 /** Telegram's own 429 retry_after (client.ts already honors it inline once); this is the outer, durable retry schedule. */
 const OUTER_BACKOFF = { baseMs: 2000, maxMs: 5 * 60000 };
 async function sendResult(client, delivery) {
@@ -76,9 +75,6 @@ function createOutboundWorker(deps) {
                 (0, logger_1.logEvent)('info', { event: 'channel.outbound.claimed', requestId: delivery.id, provider: 'telegram', attempt: delivery.attempt, leaseRecovered: true });
             }
             await processDelivery(deps, delivery);
-        }
-        if (deliveries.length > 0) {
-            await (0, retention_1.cleanupChannelRecords)(deps.db, deps.config.retentionDays).catch(() => undefined);
         }
         return deliveries.length;
     }

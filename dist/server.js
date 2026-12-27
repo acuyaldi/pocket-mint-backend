@@ -11,6 +11,8 @@ const prisma_1 = require("./lib/prisma");
 const logger_1 = require("./utils/logger");
 const bootstrap_1 = require("./channels/bootstrap");
 const loop_1 = require("./channels/workers/loop");
+const retention_1 = require("./channels/retention");
+const CHANNEL_RETENTION_INTERVAL_MS = 15 * 60000;
 (0, config_1.validateConfig)();
 /** Starts the inbound/outbound channel worker loops if enabled; returns an abort function for graceful shutdown. */
 function startChannelWorkers() {
@@ -39,6 +41,15 @@ function startChannelWorkers() {
             onError: (error) => logger_1.logger.error('Outbound channel worker poll failed', { error: error.message }),
         }));
     }
+    loops.push((0, loop_1.runWorkerLoop)({
+        signal: controller.signal,
+        pollIntervalMs: CHANNEL_RETENTION_INTERVAL_MS,
+        async poll() {
+            await (0, retention_1.cleanupChannelRecords)(prisma_1.prisma, config_1.channelWorkerConfig.retentionDays);
+            return 0;
+        },
+        onError: () => (0, logger_1.logEvent)('warn', { event: 'channel.retention.cleanup_failed', provider: 'telegram' }),
+    }));
     return async () => {
         controller.abort();
         await Promise.all(loops);

@@ -3,9 +3,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.cleanupChannelRecords = cleanupChannelRecords;
 const TERMINAL_RETENTION_MULTIPLIER = 4; // failed jobs kept longer for debugging (e.g. 7d success -> 28d terminal)
 /**
- * Bounded, opportunistic retention cleanup — run from inside a worker's poll
- * tick (no cron exists in this repo). Only ever deletes SUCCEEDED/terminal
- * rows past their window; PENDING/PROCESSING/leased rows are never touched.
+ * Periodic channel retention cleanup, run separately from delivery. Only
+ * deletes SUCCEEDED/terminal rows past their window.
  */
 async function cleanupChannelRecords(db, retentionDays) {
     const successCutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
