@@ -1,4 +1,5 @@
 import type { PrismaClient } from '../../generated/prisma/client';
+import { ASSET_WALLET_TYPES } from '../../utils/financial';
 import { createEntityCandidate } from './candidate';
 import { EntityResolutionError } from './errors';
 import { matchEntityCandidate } from './matching';
@@ -12,6 +13,7 @@ import {
 interface WalletTransactionCreateConstraints extends TrustedEntityConstraints {
   readonly eligibleFor: 'transaction.create';
   readonly activeOnly: true;
+  readonly assetOnly?: true;
 }
 
 export const WALLET_TRANSACTION_CREATE_CONSTRAINTS:
@@ -20,16 +22,21 @@ Readonly<WalletTransactionCreateConstraints> = Object.freeze({
   activeOnly: true,
 });
 
+export const WALLET_INCOME_CONSTRAINTS: Readonly<WalletTransactionCreateConstraints> = Object.freeze({
+  ...WALLET_TRANSACTION_CREATE_CONSTRAINTS,
+  assetOnly: true,
+});
+
 function isTransactionCreateConstraints(
   value: TrustedEntityConstraints | undefined,
 ): value is WalletTransactionCreateConstraints {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const keys = Object.keys(value).sort();
-  return keys.length === 2
-    && keys[0] === 'activeOnly'
-    && keys[1] === 'eligibleFor'
+  const keys = Object.keys(value);
+  return keys.includes('activeOnly')
+    && keys.includes('eligibleFor')
     && value.activeOnly === true
-    && value.eligibleFor === 'transaction.create';
+    && value.eligibleFor === 'transaction.create'
+    && (keys.length === 2 || (keys.length === 3 && keys.includes('assetOnly') && value.assetOnly === true));
 }
 
 function aliasesFromTrustedWalletName(name: string): readonly string[] {
@@ -83,7 +90,11 @@ export function createWalletResolver(
       }
       const client = scope.transaction ?? db;
       const wallets = await client.wallet.findMany({
-        where: { userId: authenticatedUserId, isArchived: false },
+        where: {
+          userId: authenticatedUserId,
+          isArchived: false,
+          ...(trustedConstraints.assetOnly ? { type: { in: [...ASSET_WALLET_TYPES] } } : {}),
+        },
         select: {
           id: true,
           name: true,

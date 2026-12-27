@@ -142,6 +142,9 @@ describe.skipIf(!url)('Assistant provider runtime (disposable PostgreSQL)', () =
 
   it('drafts salary as income even when the provider is unavailable and saves it only after confirmation', async () => {
     const { user, wallet } = await fixture('salary');
+    const credit = await resources!.prisma.wallet.create({
+      data: { userId: user.id, name: 'BCA Platinum', type: 'CREDIT_CARD', balance: 0 },
+    });
     const category = await resources!.prisma.category.create({
       data: { userId: user.id, name: 'Gaji', type: 'INCOME', icon: 'wallet', color: '#000000' },
     });
@@ -157,7 +160,13 @@ describe.skipIf(!url)('Assistant provider runtime (disposable PostgreSQL)', () =
     });
     expect(await resources!.prisma.transaction.count({ where: { userId: user.id } })).toBe(0);
 
-    const confirmed = await request(server).post(`/drafts/${prepared.body.data.data.draftId}/confirm`)
+    const confirmUrl = `/drafts/${prepared.body.data.data.draftId}/confirm`;
+    const invalid = await request(server).post(confirmUrl)
+      .set('x-test-user', user.id).set('Idempotency-Key', 'salary-confirm-test').send({ walletId: credit.id });
+    expect(invalid.status).toBe(400);
+    expect(await resources!.prisma.transaction.count({ where: { userId: user.id } })).toBe(0);
+
+    const confirmed = await request(server).post(confirmUrl)
       .set('x-test-user', user.id).set('Idempotency-Key', 'salary-confirm-test');
     expect(confirmed.status).toBe(200);
     expect(confirmed.body.data).toMatchObject({ status: 'COMMITTED' });

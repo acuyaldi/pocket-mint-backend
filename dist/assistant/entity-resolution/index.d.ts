@@ -8,7 +8,7 @@ export type { EntityReferenceNormalizationFailure, EntityReferenceNormalizationR
 export { parseEntityReferenceInput } from './reference';
 export { EntityResolverRegistry } from './registry';
 export { createEntityResolutionService, toPublicEntityResolutionResult, } from './service';
-export { createWalletResolver, WALLET_TRANSACTION_CREATE_CONSTRAINTS, } from './wallet-resolver';
+export { createWalletResolver, WALLET_TRANSACTION_CREATE_CONSTRAINTS, WALLET_INCOME_CONSTRAINTS, } from './wallet-resolver';
 export { createMerchantResolver, MERCHANT_TRANSACTION_CREATE_CONSTRAINTS, } from './merchant-resolver';
 export { createCategoryResolver, categoryConstraintsForType, CATEGORY_TRANSACTION_CREATE_CONSTRAINTS, } from './category-resolver';
 export * from './types';

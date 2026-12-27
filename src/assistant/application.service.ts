@@ -19,6 +19,7 @@ import type { AssistantFinancialDraftService } from './financial-draft.service';
 import type { AssistantContextService, BuildAssistantExecutionContextInput } from './context.service';
 import {
   WALLET_TRANSACTION_CREATE_CONSTRAINTS,
+  WALLET_INCOME_CONSTRAINTS,
   MERCHANT_TRANSACTION_CREATE_CONSTRAINTS,
   categoryConstraintsForType,
   type EntityResolutionResult,
@@ -127,7 +128,7 @@ export function createAssistantApplicationService(deps: {
     }
 
     const constraints = entityType === 'wallet'
-      ? WALLET_TRANSACTION_CREATE_CONSTRAINTS
+      ? (transactionType === 'INCOME' ? WALLET_INCOME_CONSTRAINTS : WALLET_TRANSACTION_CREATE_CONSTRAINTS)
       : entityType === 'merchant'
         ? MERCHANT_TRANSACTION_CREATE_CONSTRAINTS
         : categoryConstraintsForType(transactionType ?? 'EXPENSE');
@@ -338,7 +339,7 @@ export function createAssistantApplicationService(deps: {
 
     if (hasWalletRef) {
       const ref = (transactionInput as { walletReference: string }).walletReference;
-      const walletResult = await resolveEntity(userId, 'wallet', ref);
+      const walletResult = await resolveEntity(userId, 'wallet', ref, transactionInput.type);
 
       if (walletResult.kind === 'ambiguous') {
         const canonical = buildCanonicalContext(transactionInput);

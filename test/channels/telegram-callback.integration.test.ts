@@ -142,6 +142,47 @@ describe.skipIf(!url)('Telegram interactive callbacks (disposable PostgreSQL)', 
     return jobs;
   }
 
+  it('offers only asset wallets for salary in Telegram even when debt wallets share the same alias', async () => {
+    const { user } = await fixture('income-wallets');
+    const senderId = `tg-${user.id}`;
+    const chatId = `chat-${senderId}`;
+    await linkedConnection(user.id, senderId);
+    await db().wallet.createMany({ data: [
+      { userId: user.id, name: 'BCA Payroll', type: 'BANK' },
+      { userId: user.id, name: 'BCA Debit', type: 'BANK' },
+      { userId: user.id, name: 'BCA Platinum', type: 'CREDIT_CARD' },
+      { userId: user.id, name: 'BCA PayLater', type: 'PAYLATER' },
+      { userId: user.id, name: 'BCA Pinjaman', type: 'LOAN' },
+    ] });
+    const output = {
+      kind: 'intent', intent: transactionCreate.id,
+      arguments: { type: 'INCOME', amount: '10000000', walletReference: 'bca', description: 'Gaji' },
+      clarification: null, userMessage: '',
+    };
+    const { providerRuntime } = buildServices(async () => ({
+      output, outputBytes: Buffer.byteLength(JSON.stringify(output), 'utf8'), finishClassification: 'STOP',
+    }));
+    const service = createTelegramService({
+      db: db(), connections: createChannelConnectionService(db()), client: fakeTelegramClient(),
+    });
+    await service.handleUpdate({
+      update_id: uniqueUpdateId(),
+      message: { message_id: 901, from: { id: senderId }, chat: { id: chatId, type: 'private' }, text: 'gajian sebesar 10jt masuk ke bca' },
+    }, 'corr-income-wallets');
+    const job = await db().channelInboundJob.findFirstOrThrow({
+      where: { externalSenderId: senderId, kind: 'MESSAGE' },
+    });
+    await runInboundWorker(providerRuntime);
+    const reply = await db().channelOutboundDelivery.findFirstOrThrow({ where: { inboundJobId: job.id, kind: 'SEND_MESSAGE' } });
+    expect(reply.renderedText).toContain('BCA Payroll (BANK)');
+    expect(reply.renderedText).toContain('BCA Debit (BANK)');
+    expect(reply.renderedText).not.toMatch(/Platinum|PayLater|Pinjaman/);
+    const keyboard = reply.replyMarkup as { inline_keyboard: { text: string }[][] };
+    expect(keyboard.inline_keyboard.flat().map(button => button.text).sort()).toEqual([
+      'BCA Debit (BANK)', 'BCA Payroll (BANK)', 'Cancel',
+    ]);
+  });
+
   it('sends the saved receipt to Telegram and includes the transaction in a follow-up in the same conversation', async () => {
     const { user, wallet, category } = await fixture('draft-confirm');
     const senderId = `tg-${user.id}`;

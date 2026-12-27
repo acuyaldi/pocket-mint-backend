@@ -23,6 +23,7 @@ export {
 export {
   createWalletResolver,
   WALLET_TRANSACTION_CREATE_CONSTRAINTS,
+  WALLET_INCOME_CONSTRAINTS,
 } from './wallet-resolver';
 export {
   createMerchantResolver,

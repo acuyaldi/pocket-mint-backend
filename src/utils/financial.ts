@@ -1,4 +1,4 @@
-import { Prisma } from '../generated/prisma/client';
+import { Prisma, WalletType } from '../generated/prisma/client';
 
 export function classifyWalletForNetWorth(type: string): 'ASSET' | 'DEBT' {
   switch (type) {
@@ -14,6 +14,10 @@ export function classifyWalletForNetWorth(type: string): 'ASSET' | 'DEBT' {
       throw new Error(`Unsupported wallet type: ${type}`);
   }
 }
+
+export const ASSET_WALLET_TYPES = Object.freeze(
+  Object.values(WalletType).filter(type => classifyWalletForNetWorth(type) === 'ASSET'),
+);
 
 export interface WalletInput {
   type: string;

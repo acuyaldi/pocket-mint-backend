@@ -56,7 +56,7 @@ function createAssistantApplicationService(deps) {
             return { kind: 'not_found', entityType, normalizedReference: referenceText };
         }
         const constraints = entityType === 'wallet'
-            ? entity_resolution_1.WALLET_TRANSACTION_CREATE_CONSTRAINTS
+            ? (transactionType === 'INCOME' ? entity_resolution_1.WALLET_INCOME_CONSTRAINTS : entity_resolution_1.WALLET_TRANSACTION_CREATE_CONSTRAINTS)
             : entityType === 'merchant'
                 ? entity_resolution_1.MERCHANT_TRANSACTION_CREATE_CONSTRAINTS
                 : (0, entity_resolution_1.categoryConstraintsForType)(transactionType ?? 'EXPENSE');
@@ -221,7 +221,7 @@ function createAssistantApplicationService(deps) {
         let lastClarificationId;
         if (hasWalletRef) {
             const ref = transactionInput.walletReference;
-            const walletResult = await resolveEntity(userId, 'wallet', ref);
+            const walletResult = await resolveEntity(userId, 'wallet', ref, transactionInput.type);
             if (walletResult.kind === 'ambiguous') {
                 const canonical = buildCanonicalContext(transactionInput);
                 const projection = await createEntityClarification({

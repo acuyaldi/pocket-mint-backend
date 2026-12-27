@@ -6,6 +6,7 @@ import { TRANSFER_SOURCE_TYPES, type TransactionService } from '../services/tran
 import { isTransactionTimeout, withPrismaErrorSwallowed, withPrismaErrorTranslation } from '../utils/prismaErrors';
 import { lockConversation } from './conversation.service';
 import { logEvent } from '../utils/logger';
+import { classifyWalletForNetWorth } from '../utils/financial';
 import { AssistantError } from './errors';
 import { effectiveDraftStatus } from './effective-status';
 import { ASSISTANT_FINANCIAL_DRAFT_TTL_MS, renderTransactionDraftPreview, validateIdempotencyKey } from './financial-draft';
@@ -78,6 +79,12 @@ function preview(input: DraftReadyTransactionInput & {
     transactionDate: input.date,
     ...(input.description === undefined ? {} : { description: input.description }),
   };
+}
+
+function assertIncomeWallet(transactionType: string, walletType: string): void {
+  if (transactionType === 'INCOME' && classifyWalletForNetWorth(walletType) !== 'ASSET') {
+    throw AssistantError.invalidInput('transaction.create', 'Pemasukan hanya bisa masuk ke dompet kas, bank, atau e-wallet.');
+  }
 }
 
 function assertDraftConversationActive(status: string | null | undefined): void {
@@ -159,6 +166,7 @@ export function createAssistantFinancialDraftService(
       ? [await walletQuery, await categoryQuery]
       : await Promise.all([walletQuery, categoryQuery]);
     if (!wallet) throw AssistantError.draftNotFound();
+    assertIncomeWallet(input.type, wallet.type);
 
     let toWallet: { id: string } | null = null;
     if (isTransfer) {
@@ -279,6 +287,7 @@ export function createAssistantFinancialDraftService(
         if (overrides?.walletId !== undefined) {
           const wallet = await tx.wallet.findFirst({ where: { id: effectiveWalletId, userId }, select: { id: true, type: true } });
           if (!wallet) throw AssistantError.draftNotFound();
+          assertIncomeWallet(effectiveType, wallet.type);
           if (isTransfer && !TRANSFER_SOURCE_TYPES.includes(wallet.type)) {
             throw AssistantError.invalidInput('transaction.create.confirm', 'Sumber transfer harus Kas, Bank, atau E-Wallet');
           }

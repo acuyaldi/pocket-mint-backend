@@ -10,6 +10,7 @@ const transaction_service_1 = require("../services/transaction.service");
 const prismaErrors_1 = require("../utils/prismaErrors");
 const conversation_service_1 = require("./conversation.service");
 const logger_1 = require("../utils/logger");
+const financial_1 = require("../utils/financial");
 const errors_1 = require("./errors");
 const effective_status_1 = require("./effective-status");
 const financial_draft_1 = require("./financial-draft");
@@ -46,6 +47,11 @@ function preview(input, categoryName) {
         transactionDate: input.date,
         ...(input.description === undefined ? {} : { description: input.description }),
     };
+}
+function assertIncomeWallet(transactionType, walletType) {
+    if (transactionType === 'INCOME' && (0, financial_1.classifyWalletForNetWorth)(walletType) !== 'ASSET') {
+        throw errors_1.AssistantError.invalidInput('transaction.create', 'Pemasukan hanya bisa masuk ke dompet kas, bank, atau e-wallet.');
+    }
 }
 function assertDraftConversationActive(status) {
     if (!status)
@@ -109,6 +115,7 @@ function createAssistantFinancialDraftService(db, transactions, deps, clock = ()
             : await Promise.all([walletQuery, categoryQuery]);
         if (!wallet)
             throw errors_1.AssistantError.draftNotFound();
+        assertIncomeWallet(input.type, wallet.type);
         let toWallet = null;
         if (isTransfer) {
             if (input.categoryId)
@@ -222,6 +229,7 @@ function createAssistantFinancialDraftService(db, transactions, deps, clock = ()
                     const wallet = await tx.wallet.findFirst({ where: { id: effectiveWalletId, userId }, select: { id: true, type: true } });
                     if (!wallet)
                         throw errors_1.AssistantError.draftNotFound();
+                    assertIncomeWallet(effectiveType, wallet.type);
                     if (isTransfer && !transaction_service_1.TRANSFER_SOURCE_TYPES.includes(wallet.type)) {
                         throw errors_1.AssistantError.invalidInput('transaction.create.confirm', 'Sumber transfer harus Kas, Bank, atau E-Wallet');
                     }
