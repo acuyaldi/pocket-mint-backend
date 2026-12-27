@@ -93,18 +93,22 @@ async function showCallbackProgress(client, job, correlationId) {
     const clear = job.callbackMessageId
         ? client.editMessageReplyMarkup(job.externalChatId, job.callbackMessageId, undefined, signal)
         : undefined;
-    const [cleared, notice] = await Promise.allSettled([
-        clear,
-        client.sendMessage(job.externalChatId, 'Tunggu sebentar, permintaan kamu sedang diproses…', undefined, signal),
-    ]);
-    const messageId = notice.status === 'fulfilled' && notice.value.ok ? notice.value.messageId : undefined;
-    (0, logger_1.logEvent)(messageId ? 'info' : 'warn', {
-        event: 'channel.telegram.callback_progress',
-        requestId: correlationId,
-        provider: 'telegram',
-        outcome: messageId ? 'sent' : 'failed',
+    const sendNotice = client.sendMessage(job.externalChatId, 'Tunggu sebentar, permintaan kamu sedang diproses…', undefined, signal)
+        .then(result => result.ok ? result.messageId : undefined, () => undefined)
+        .then(messageId => {
+        (0, logger_1.logEvent)(messageId ? 'info' : 'warn', {
+            event: 'channel.telegram.callback_progress',
+            requestId: correlationId,
+            provider: 'telegram',
+            outcome: messageId ? 'sent' : 'failed',
+        });
+        return messageId;
     });
-    return { messageId, cleared: cleared.status === 'fulfilled' && cleared.value?.ok === true };
+    const [cleared, messageId] = await Promise.all([
+        clear?.then(result => result.ok, () => false),
+        sendNotice,
+    ]);
+    return { messageId, cleared: cleared ?? false };
 }
 /**
  * Callback jobs never reach the Assistant NL path (parseTelegramCommand /
@@ -120,8 +124,19 @@ async function processCallbackJob(deps, job, correlationId) {
             await markSucceeded(deps.db, job.id);
             return;
         }
-        const found = await (0, callbackToken_service_1.findCallbackTokenByRaw)(deps.db, job.text);
-        const operationUserId = found ? (await deps.db.channelConnection.findUnique({ where: { id: found.connectionId } }))?.userId ?? job.externalSenderId : job.externalSenderId;
+        // Resolve the ingest-time connection in parallel with the token lookup.
+        // The token still determines whose operation is recorded; processCallback
+        // independently revalidates the current connection before claiming it.
+        const [found, linked] = await Promise.all([
+            (0, callbackToken_service_1.findCallbackTokenByRaw)(deps.db, job.text),
+            job.channelConnectionId
+                ? deps.db.channelConnection.findUnique({ where: { id: job.channelConnectionId } })
+                : null,
+        ]);
+        const owner = found && (linked?.id === found.connectionId
+            ? linked
+            : await deps.db.channelConnection.findUnique({ where: { id: found.connectionId } }));
+        const operationUserId = owner ? owner.userId : job.externalSenderId;
         const operationId = (0, assistantOperationGuard_1.channelOperationId)(job.provider, job.id);
         const guard = await (0, assistantOperationGuard_1.beginCallbackOperation)(deps.db, operationId, operationUserId, found?.id ?? null);
         if (guard.status === 'ambiguous') {

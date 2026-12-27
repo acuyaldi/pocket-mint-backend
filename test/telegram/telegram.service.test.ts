@@ -130,8 +130,14 @@ describe('createTelegramService (webhook path — persist and acknowledge only)'
   });
 
   it("persists a callback query before clearing Telegram's callback spinner", async () => {
-    const deps = buildDeps();
+    const onInboundAccepted = vi.fn();
+    const deps = buildDeps({ onInboundAccepted });
     await createTelegramService(deps).handleUpdate(callbackUpdate(20, 'cbk_opaquehandle'), CORRELATION_ID);
+    expect(onInboundAccepted).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(deps.db.channelInboundJob.create).mock.invocationCallOrder[0])
+      .toBeLessThan(onInboundAccepted.mock.invocationCallOrder[0]);
+    expect(onInboundAccepted.mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(deps.client.answerCallbackQuery).mock.invocationCallOrder[0]);
     const [data] = (deps.db as ReturnType<typeof fakeDb>).created as Array<Record<string, unknown>>;
     expect(data).toMatchObject({ kind: 'CALLBACK', text: 'cbk_opaquehandle', callbackQueryId: 'cbq-20', callbackMessageId: '920' });
     expect(deps.client.answerCallbackQuery).toHaveBeenCalledWith('cbq-20');
@@ -140,12 +146,14 @@ describe('createTelegramService (webhook path — persist and acknowledge only)'
   });
 
   it('acknowledges the callback even on a duplicate update_id (Telegram retry storm)', async () => {
-    const deps = buildDeps();
+    const onInboundAccepted = vi.fn();
+    const deps = buildDeps({ onInboundAccepted });
     const service = createTelegramService(deps);
     await service.handleUpdate(callbackUpdate(21, 'cbk_a'), CORRELATION_ID);
     await service.handleUpdate(callbackUpdate(21, 'cbk_a'), CORRELATION_ID);
     expect(deps.client.answerCallbackQuery).toHaveBeenCalledTimes(2);
     expect(deps.client.answerCallbackQuery).toHaveBeenNthCalledWith(2, 'cbq-21');
+    expect(onInboundAccepted).toHaveBeenCalledTimes(1);
     expect((deps.db as ReturnType<typeof fakeDb>).created).toHaveLength(1);
   });
 

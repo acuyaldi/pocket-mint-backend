@@ -14,6 +14,7 @@ exports.telegramService = config_1.telegramConfig.enabled
     ? (0, telegram_service_1.createTelegramService)({
         db: prisma_1.default,
         connections: bootstrap_1.channelConnectionService,
+        onInboundAccepted: () => bootstrap_1.channelInboundWakeSignal.wake(),
         client: (0, client_1.createTelegramClient)({ botToken: config_1.telegramConfig.botToken }),
     })
     : undefined;

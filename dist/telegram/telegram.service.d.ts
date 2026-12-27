@@ -5,6 +5,7 @@ export interface TelegramServiceDeps {
     readonly db: PrismaClient;
     readonly connections: ChannelConnectionService;
     readonly client: TelegramClient;
+    readonly onInboundAccepted?: () => void;
 }
 /**
  * Webhook-facing entry point. Performs ONLY bounded transport work: parse,

@@ -7,6 +7,9 @@ import { createTelegramClient } from '../telegram/client';
 import { assistantProviderRuntime } from '../assistant/bootstrap';
 import { createInboundWorker } from './workers/inbound.worker';
 import { createOutboundWorker } from './workers/outbound.worker';
+import { createWorkerWakeSignal } from './workers/loop';
+
+export const channelInboundWakeSignal = createWorkerWakeSignal();
 
 export const channelLinkTokenService = createChannelLinkTokenService(prisma);
 export const channelConnectionService = createChannelConnectionService(prisma);

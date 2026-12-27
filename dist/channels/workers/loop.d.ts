@@ -1,6 +1,13 @@
+/** In-process wakeups are a latency hint; the durable queue is still polled. */
+export declare function createWorkerWakeSignal(): {
+    readonly generation: number;
+    wake(): void;
+    subscribe(listener: () => void): () => void;
+};
 export interface LoopOptions {
     readonly signal: AbortSignal;
     readonly pollIntervalMs: number;
+    readonly wakeSignal?: ReturnType<typeof createWorkerWakeSignal>;
     /** Runs one poll tick; returns the number of items processed (0 triggers the sleep). */
     readonly poll: () => Promise<number>;
     readonly onError?: (error: unknown) => void;

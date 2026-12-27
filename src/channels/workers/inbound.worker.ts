@@ -125,18 +125,22 @@ async function showCallbackProgress(client: TelegramClient, job: ClaimedInboundJ
   const clear = job.callbackMessageId
     ? client.editMessageReplyMarkup(job.externalChatId, job.callbackMessageId, undefined, signal)
     : undefined;
-  const [cleared, notice] = await Promise.allSettled([
-    clear,
-    client.sendMessage(job.externalChatId, 'Tunggu sebentar, permintaan kamu sedang diproses…', undefined, signal),
+  const sendNotice = client.sendMessage(job.externalChatId, 'Tunggu sebentar, permintaan kamu sedang diproses…', undefined, signal)
+    .then(result => result.ok ? result.messageId : undefined, () => undefined)
+    .then(messageId => {
+      logEvent(messageId ? 'info' : 'warn', {
+        event: 'channel.telegram.callback_progress',
+        requestId: correlationId,
+        provider: 'telegram',
+        outcome: messageId ? 'sent' : 'failed',
+      });
+      return messageId;
+    });
+  const [cleared, messageId] = await Promise.all([
+    clear?.then(result => result.ok, () => false),
+    sendNotice,
   ]);
-  const messageId = notice.status === 'fulfilled' && notice.value.ok ? notice.value.messageId : undefined;
-  logEvent(messageId ? 'info' : 'warn', {
-    event: 'channel.telegram.callback_progress',
-    requestId: correlationId,
-    provider: 'telegram',
-    outcome: messageId ? 'sent' : 'failed',
-  });
-  return { messageId, cleared: cleared.status === 'fulfilled' && cleared.value?.ok === true };
+  return { messageId, cleared: cleared ?? false };
 }
 
 /**
@@ -154,8 +158,19 @@ async function processCallbackJob(deps: InboundWorkerDeps, job: ClaimedInboundJo
       return;
     }
 
-    const found = await findCallbackTokenByRaw(deps.db, job.text);
-    const operationUserId = found ? (await deps.db.channelConnection.findUnique({ where: { id: found.connectionId } }))?.userId ?? job.externalSenderId : job.externalSenderId;
+    // Resolve the ingest-time connection in parallel with the token lookup.
+    // The token still determines whose operation is recorded; processCallback
+    // independently revalidates the current connection before claiming it.
+    const [found, linked] = await Promise.all([
+      findCallbackTokenByRaw(deps.db, job.text),
+      job.channelConnectionId
+        ? deps.db.channelConnection.findUnique({ where: { id: job.channelConnectionId } })
+        : null,
+    ]);
+    const owner = found && (linked?.id === found.connectionId
+      ? linked
+      : await deps.db.channelConnection.findUnique({ where: { id: found.connectionId } }));
+    const operationUserId = owner ? owner.userId : job.externalSenderId;
     const operationId = channelOperationId(job.provider, job.id);
     const guard = await beginCallbackOperation(deps.db, operationId, operationUserId, found?.id ?? null);
 
